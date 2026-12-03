@@ -14,6 +14,13 @@ const S = { token: store.get('saem_t'), role: store.get('saem_r'), me: null, tt:
 
 /* ── API ── */
 async function api(action, data = {}) {
+  if (action === 'home') {   // 서버가 예전 버전이어도 동작하도록
+    try { return await api1('home', data); }
+    catch (e) { if (!/알 수 없는 요청/.test(e.message)) throw e; const [t, m] = await Promise.all([api1('timetable'), api1('me', data)]); return { tt: t, me: m }; }
+  }
+  return api1(action, data);
+}
+async function api1(action, data = {}) {
   if (!CFG.api) throw new Error('서버가 아직 연결되지 않았어요. config.js에 주소를 넣어 주세요.');
   const r = await fetch(CFG.api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action, token: S.token, ...data }) });
   const j = await r.json();
