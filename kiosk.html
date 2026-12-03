@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#f4f1fa">
+<title>등원 · 하원 | 샘이 깊은 국어</title>
+<link rel="icon" href="assets/favicon.png"><link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="stylesheet" href="app.css">
+<style>
+body{min-height:100svh;display:flex;flex-direction:column;user-select:none;-webkit-user-select:none;overflow:hidden}
+.k-top{display:flex;align-items:center;justify-content:space-between;padding:calc(18px + env(safe-area-inset-top)) 28px 0}
+.k-top .logo{height:34px}.k-top .logo.sub{height:20px;margin-left:6px}
+.clock{font-size:34px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.02em;text-align:right;line-height:1.1}
+.clock small{display:block;font-size:15px;font-weight:600;color:var(--mut)}
+.stage{flex:1;display:grid;place-items:center;padding:12px 24px 24px}
+.card{width:min(520px,100%);background:var(--grp);border-radius:32px;padding:28px 28px 30px;text-align:center;backdrop-filter:blur(30px);-webkit-backdrop-filter:blur(30px);box-shadow:0 20px 60px rgba(60,40,120,.10)}
+.face{width:110px;height:110px;border-radius:50%;margin:-84px auto 8px;display:block;box-shadow:0 10px 30px rgba(0,0,0,.12);background:var(--bg)}
+.say{font-size:22px;font-weight:700;margin:6px 0 16px;min-height:1.4em}
+.dots{display:flex;justify-content:center;gap:18px;margin:6px 0 20px}
+.dots i{width:20px;height:20px;border-radius:50%;border:2px solid var(--mut);transition:background .15s,transform .15s}
+.dots i.on{background:var(--ink);border-color:var(--ink);transform:scale(1.1)}
+.dots.bad{animation:shake .4s}
+@keyframes shake{20%,60%{transform:translateX(-10px)}40%,80%{transform:translateX(10px)}}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;max-width:360px;margin:0 auto}
+.pad button{height:78px;border-radius:50%;aspect-ratio:1;justify-self:center;border:0;background:var(--solid);font-size:32px;font-weight:600;cursor:pointer;box-shadow:0 2px 0 rgba(0,0,0,.05);transition:transform .1s,background .1s}
+.pad button:active{transform:scale(.92);background:var(--fill)}
+.pad .ghost{background:none;box-shadow:none;font-size:17px;color:var(--mut)}
+.who{font-size:34px;font-weight:800;letter-spacing:-.03em;margin:4px 0 0}
+.who small{display:block;font-size:17px;color:var(--mut);font-weight:600;letter-spacing:0;margin-top:2px}
+.state{font-size:16px;color:var(--mut);margin:10px 0 22px}
+.big2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.big2 button{height:120px;border-radius:26px;border:0;font-size:30px;font-weight:800;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;transition:transform .12s,opacity .2s}
+.big2 button small{font-size:14px;font-weight:600;opacity:.8}
+.big2 button:active{transform:scale(.97)}
+.b-in{background:var(--eF);color:var(--eI)}.b-out{background:var(--wF);color:var(--wI)}
+.big2 button.dim{opacity:.45}
+.big2 button.sug{box-shadow:0 0 0 4px currentColor}
+.back{margin-top:18px;border:0;background:none;color:var(--mut);font-size:17px;cursor:pointer;min-height:44px}
+.ok{width:96px;height:96px;border-radius:50%;background:var(--green);display:grid;place-items:center;margin:0 auto 16px}
+.ok svg{width:50px;height:50px;stroke:#fff;stroke-width:5;fill:none;stroke-dasharray:60;stroke-dashoffset:60;animation:dr .5s .1s forwards}
+@keyframes dr{to{stroke-dashoffset:0}}
+.cf{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.35);display:grid;place-items:center;padding:24px;animation:fd .2s}
+.cf .box{width:min(440px,100%);background:var(--solid);border-radius:28px;padding:30px 26px 22px;text-align:center;animation:pop .35s cubic-bezier(.2,.9,.3,1.2)}
+.cf h2{margin:0 0 8px;font-size:28px;letter-spacing:-.03em}
+.cf p{margin:0 0 22px;color:var(--mut);font-size:17px}
+.cf .warn{color:var(--red);font-weight:700}
+.cf .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.cf .row button{height:64px;border-radius:18px;border:0;font-size:22px;font-weight:800;cursor:pointer}
+.yes{background:var(--tint);color:#fff}.no{background:var(--fill)}
+.reg .g{text-align:left}
+@media(max-height:760px){.pad button{height:64px}.face{width:84px;height:84px;margin-top:-64px}.card{padding:22px}}
+</style>
+</head>
+<body>
+<div class="k-top"><div><span class="logo"></span><span class="logo sub"></span></div><div class="clock" id="clock"></div></div>
+<div class="stage"><div class="card" id="card"></div></div>
+<script src="config.js"></script>
+<script>
+{
+const CFG = window.SAEM || { api: '' };
+const $ = s => document.querySelector(s), esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ls = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
+let kiosk = ls.get('saem_kiosk'), pin = '', idle = null, who = null;
+async function api(action, data) {
+  if (!CFG.api) throw new Error('서버가 아직 연결되지 않았어요.');
+  const r = await fetch(CFG.api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action, ...data }) });
+  const j = await r.json(); if (!j.ok) throw new Error(j.error || '문제가 생겼어요.'); return j;
+}
+const nowKST = () => new Date(Date.now() + 9 * 3600e3);
+const tick = () => { const d = nowKST(); const W = '일월화수목금토'[d.getUTCDay()];
+  $('#clock').innerHTML = `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}<small>${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 ${W}요일</small>`; };
+tick(); setInterval(tick, 10000);
+const resetSoon = (ms = 25000) => { clearTimeout(idle); idle = setTimeout(home, ms); };
+const face = '<img class="face" src="assets/face-round.png" alt="">';
+
+function home(msg) {
+  clearTimeout(idle); pin = ''; who = null; document.querySelector('.cf')?.remove();
+  if (!kiosk) return register();
+  $('#card').innerHTML = `${face}<div class="say" id="say">${esc(msg || '안녕하세요! 내 번호 4자리를 눌러요')}</div>
+    <div class="dots" id="dots">${'<i></i>'.repeat(4)}</div>
+    <div class="pad" id="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button data-n="${n}" aria-label="${n}">${n}</button>`).join('')}<button class="ghost" data-c aria-label="모두 지우기">지우기</button><button data-n="0" aria-label="0">0</button><button class="ghost" data-b aria-label="한 칸 지우기">⌫</button></div>`;
+  $('#pad').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.n != null && pin.length < 4) pin += b.dataset.n;
+    if (b.hasAttribute('data-b')) pin = pin.slice(0, -1);
+    if (b.hasAttribute('data-c')) pin = '';
+    dots(); if (pin.length) resetSoon(20000);
+    if (pin.length === 4) lookup();
+  };
+}
+const dots = () => document.querySelectorAll('#dots i').forEach((d, i) => d.classList.toggle('on', i < pin.length));
+async function lookup() {
+  $('#say').textContent = '확인하는 중…';
+  try { who = await api('kioskLookup', { kiosk, pin }); choose(); }
+  catch (e) {
+    if (/등록되지/.test(e.message)) { kiosk = null; ls.set('saem_kiosk', ''); return register(e.message); }
+    $('#say').textContent = e.message; $('#dots').classList.add('bad'); setTimeout(() => { pin = ''; dots(); $('#dots')?.classList.remove('bad'); }, 500);
+  }
+}
+function choose() {
+  resetSoon();
+  const st = who.out ? `오늘 ${who.in} 등원 · ${who.out} 하원했어요` : who.in ? `오늘 ${who.in}에 등원했어요` : '오늘 아직 등원 전이에요';
+  const sug = who.in && !who.out ? 'out' : 'in';
+  $('#card').innerHTML = `${face}<div class="who">${esc(who.name)}<small>${esc(who.label)}</small></div><div class="state">${esc(st)}</div>
+    <div class="big2"><button class="b-in ${sug === 'in' ? 'sug' : 'dim'}" data-k="in">등원<small>들어왔어요</small></button><button class="b-out ${sug === 'out' ? 'sug' : 'dim'}" data-k="out">하원<small>집에 가요</small></button></div>
+    <button class="back" id="back">내 번호가 아니에요</button>`;
+  $('#back').onclick = () => home();
+  document.querySelector('.big2').onclick = e => { const b = e.target.closest('[data-k]'); if (b) confirmMark(b.dataset.k); };
+}
+function minsSince(t) { if (!t) return null; const n = who.now || '', [h, m] = t.split(':').map(Number), [a1, b1] = n ? n.split(':').map(Number) : [nowKST().getUTCHours(), nowKST().getUTCMinutes()]; return a1 * 60 + b1 - (h * 60 + m); }
+function confirmMark(kind) {
+  resetSoon();
+  const label = kind === 'in' ? '등원' : '하원';
+  let warn = '';
+  if (kind === 'out' && !who.in) warn = '오늘 등원 기록이 없어요. 혹시 ‘등원’을 누르려던 건 아닌가요?';
+  else if (kind === 'out' && minsSince(who.in) != null && minsSince(who.in) < 60) warn = `등원한 지 ${minsSince(who.in)}분밖에 안 됐어요. 정말 집에 가나요?`;
+  else if (kind === 'in' && who.in) warn = `오늘 ${who.in}에 이미 등원했어요. 혹시 ‘하원’을 누르려던 건 아닌가요?`;
+  else if (kind === 'out' && who.out) warn = `오늘 ${who.out}에 이미 하원했어요. 다시 하원으로 기록할까요?`;
+  const cf = document.createElement('div'); cf.className = 'cf';
+  cf.innerHTML = `<div class="box" role="alertdialog" aria-modal="true"><h2>${esc(who.name)}, 지금 <span style="color:${kind === 'in' ? 'var(--eI)' : 'var(--wI)'}">${label}</span>할까요?</h2><p class="${warn ? 'warn' : ''}">${esc(warn || '한 번 더 확인해요.')}</p><div class="row"><button class="no">아니요</button><button class="yes">네, ${label}</button></div></div>`;
+  document.body.append(cf);
+  cf.querySelector('.no').onclick = () => { cf.remove(); choose(); };
+  cf.querySelector('.yes').onclick = async e => {
+    e.target.disabled = true;
+    if (kind === 'in' && who.in) { cf.remove(); return done({ kind, time: who.in, already: true }); }
+    try { const r = await api('kioskMark', { kiosk, pin, kind }); cf.remove(); done(r); }
+    catch (x) { cf.querySelector('p').textContent = x.message; cf.querySelector('p').className = 'warn'; e.target.disabled = false; }
+  };
+}
+function done(r) {
+  const label = r.kind === 'in' ? '등원' : '하원';
+  $('#card').innerHTML = `<div class="ok"><svg viewBox="0 0 50 50"><path d="M13 26l8 8 16-18"/></svg></div><div class="who">${esc(who.name)}</div><div class="say">${r.time} ${label}${r.already ? '(이미 기록됨)' : ''} ${r.kind === 'in' ? '— 오늘도 힘내요!' : '— 수고했어요, 조심히 가요!'}</div>`;
+  resetSoon(3500);
+}
+function register(msg) {
+  $('#card').innerHTML = `${face}<div class="say">이 태블릿을 등원기로 등록해요</div><p class="foot" style="margin:0 0 14px">${esc(msg || '처음 한 번만, 선생님(관리자)이 로그인하면 돼요.')}</p>
+    <form class="reg" id="rf"><div class="g"><div class="r"><label for="rid">관리자 아이디</label><input id="rid" autocapitalize="none" autocomplete="username"></div><div class="r"><label for="rpw">비밀번호</label><input id="rpw" type="password" autocomplete="current-password"></div></div><p class="err" id="rerr"></p><button class="btn" type="submit">등록</button></form>`;
+  $('#rf').onsubmit = async e => {
+    e.preventDefault();
+    try {
+      const l = await api('login', { id: $('#rid').value.trim(), pw: $('#rpw').value });
+      if (l.role !== 'admin') throw new Error('관리자 계정으로만 등록할 수 있어요.');
+      const k = await api('kioskRegister', { token: l.token });
+      await api('logout', { token: l.token }).catch(() => {});
+      kiosk = k.kiosk; ls.set('saem_kiosk', kiosk); home('등록됐어요! 이제 번호를 눌러요');
+    } catch (x) { $('#rerr').textContent = x.message; }
+  };
+}
+home();
+}
+</script>
+</body>
+</html>
