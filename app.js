@@ -23,7 +23,19 @@ async function api(action, data = {}) {
   }
   return j;
 }
-function logoutLocal() { S.token = S.role = null; S.me = S.adm = null; store.set('saem_t', null); store.set('saem_r', null); }
+function logoutLocal() { S.token = S.role = null; S.me = S.adm = null; store.set('saem_t', null); store.set('saem_r', null); ['c_pub', 'c_home', 'c_adm'].forEach(k => store.set(k, null)); }
+/* 지난번 결과를 먼저 보여 주고, 뒤에서 새 값을 받아 바뀌었을 때만 다시 그림 */
+const cache = { get: k => { try { return JSON.parse(store.get(k) || 'null'); } catch (e) { return null; } }, set: (k, v) => store.set(k, JSON.stringify(v)) };
+async function swr(key, fetcher, draw) {
+  const old = cache.get(key), my = SEQ;
+  if (old) draw(old, true); else loading();
+  let fresh;
+  try { fresh = await fetcher(); } catch (e) { if (!old) fail(e); else toast(e.message); return; }
+  if (my !== SEQ) return;
+  const changed = JSON.stringify(fresh) !== JSON.stringify(old);
+  cache.set(key, fresh);
+  if (!old || (changed && !$('.veil'))) draw(fresh, false);
+}
 
 /* ── UI helpers ── */
 function toast(msg) { $$('.toast').forEach(t => t.remove()); const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = msg; document.body.append(t); setTimeout(() => t.remove(), 2600); }
@@ -109,23 +121,22 @@ const legend = () => `<div class="legend">${['n', 'e', 'ne', 'w'].map(k => `<spa
 
 /* ── views ── */
 async function vHome() {
-  loading();
-  try {
-    const my = SEQ;
-    S.tt = S.role ? await api('timetable') : await api('public');
-    if (S.role === 'member' && !S.me) S.me = await api('me');
-    if (my !== SEQ) return;
-  } catch (e) { return fail(e); }
+  if (S.role === 'member') return swr('c_home', () => api('home'), d => { S.tt = d.tt; S.me = d.me; chrome('home'); drawHome(); });
+  if (S.role === 'admin') return swr('c_adm', () => api('adminData'), d => { S.adm = d; S.tt = d.tt; S.tt.counts = d.counts; drawHome(); });
+  return swr('c_pub', () => api('public'), d => { S.tt = d; drawHome(); });
+}
+function drawHome() {
   const tt = S.tt, isM = S.role === 'member', writeOpen = tt.today >= tt.settings.writingOpen;
+  const focusOn = !!$('#fseg [data-v="me"][aria-pressed="true"]');
   $('#view').innerHTML = `
     <div class="hero"><img src="assets/face-round.png" alt="최진영 소장 캐릭터"><div class="bubble">${isM ? `<b>${esc(S.me.profile.label)}</b> ${esc(S.me.profile.name)} 학생, 반가워요!` : '샘이 깊은 국어의 이번 주 시간표예요.'}</div></div>
     <div class="notice t-w" style="margin-top:16px">✎ 수행평가 대비 글쓰기 — 국어 교과 수행평가만 준비해요. ${writeOpen ? '지금 신청할 수 있어요.' : esc(+tt.settings.writingOpen.slice(5, 7) + '월 ' + +tt.settings.writingOpen.slice(8, 10) + '일부터 신청 · 학기 중에만 운영')}</div>
     <h2 class="hd">시간표<span class="sp"></span></h2>
     ${isM ? '<div id="fseg" style="margin:0 0 12px"></div>' : ''}
-    <div id="grid">${ttGrid(tt)}</div>${legend()}
+    <div id="grid">${ttGrid(tt, { focus: focusOn })}</div>${legend()}
     ${isM ? `<button class="btn" style="margin-top:22px" onclick="location.hash='#propose'">빈 시간에 수업 제안하기</button>` : S.role === 'admin' ? '' : `<button class="btn" style="margin-top:22px" onclick="location.hash='#login'">로그인하고 시간 제안하기</button><p class="foot">아이디와 비밀번호는 등록하면 선생님이 직접 알려드려요.</p>`}
     ${!CFG.api ? demoNote() : ''}`;
-  if (isM) seg($('#fseg'), [['all', '전체 시간표'], ['me', '우리 아이 시간표']], 'all', v => {
+  if (isM) seg($('#fseg'), [['all', '전체 시간표'], ['me', '우리 아이 시간표']], focusOn ? 'me' : 'all', v => {
     $('#grid .tt').classList.toggle('focus', v === 'me');
     if (v === 'me' && !tt.classes.some(c => c.mine)) toast('아직 확정된 수업이 없어요');
   });
@@ -147,7 +158,8 @@ function vLogin() {
     try {
       const r = await api('login', { id: $('#lid').value.trim(), pw: $('#lpw').value });
       S.token = r.token; S.role = r.role; store.set('saem_t', r.token); store.set('saem_r', r.role);
-      if (r.role === 'member') S.me = await api('me');
+      if (r.role === 'member') { const d = await api('home'); cache.set('c_home', d); S.tt = d.tt; S.me = d.me; }
+      else { const d = await api('adminData'); cache.set('c_adm', d); S.adm = d; }
       location.hash = r.role === 'admin' ? '#admin' : '#home';
     } catch (x) { $('#lerr').textContent = x.message; } finally { b.disabled = false; }
   };
@@ -157,13 +169,15 @@ function vLogin() {
 async function vPropose() {
   if (S.role !== 'member') { location.hash = '#login'; return; }
   loading();
-  const my = SEQ;
-  try { [S.tt, S.me] = await Promise.all([api('timetable'), api('me')]); } catch (e) { return fail(e); }
-  if (my !== SEQ) return;
+  const my = SEQ, old = cache.get('c_home');
+  if (old) { S.tt = old.tt; S.me = old.me; }
+  else { loading(); try { const d = await api('home'); cache.set('c_home', d); S.tt = d.tt; S.me = d.me; } catch (e) { return fail(e); } if (my !== SEQ) return; }
   const tt = S.tt, st = tt.settings, days = st.days, g0 = min(st.gridStart), g1 = min(st.gridEnd);
   const writeOpen = tt.today >= st.writingOpen;
   let type = 'n', dur = 2;
-  const taken = {}; tt.classes.forEach(c => { for (let m = min(c.start); m < min(c.end); m += 30) taken[c.day + ' ' + hm(m)] = c.title; });
+  let taken = {};
+  const mkTaken = () => { taken = {}; tt.classes.forEach(c => { for (let m = min(c.start); m < min(c.end); m += 30) taken[c.day + ' ' + hm(m)] = c.title; }); };
+  mkTaken();
   $('#view').innerHTML = `
     <h1 class="lt">시간 제안</h1><p class="sub">비어 있는 칸을 눌러 원하는 시간을 골라 주세요. 여러 번 제안해도 돼요.</p>
     <div id="tseg" style="margin-top:12px"></div><div id="wbox"></div>
@@ -211,7 +225,7 @@ async function vPropose() {
       { saveText: '제안하기', save: async v => {
         await api('propose', { type, day: d, start, dur, memo: $('#pmemo', v).value });
         toast('제안했어요! 선생님이 확인 후 결정해요');
-        [S.tt, S.me] = await Promise.all([api('timetable'), api('me')]); Object.assign(tt, S.tt); drawSeats(); mine();
+        const hd = await api('home'); cache.set('c_home', hd); S.tt = hd.tt; S.me = hd.me; Object.assign(tt, S.tt); mkTaken(); drawSeats(); mine();
       } });
     s.el.addEventListener('click', e2 => { if (e2.target === s.el || e2.target.closest('[data-x]')) $$('.seat.pick').forEach(x => x.classList.remove('pick')); });
   };
@@ -220,10 +234,16 @@ async function vPropose() {
     $('#mine').innerHTML = P.length ? P.map(p => `<div class="r t-${p.type}"><i class="sw"></i><span class="l">${esc(p.label)}<small>${esc(p.day)} ${esc(p.start)}–${esc(p.end)}${p.memo ? ' · ' + esc(p.memo) : ''}</small></span>${statusPill(p.status)}${p.status === '검토 중' ? `<button class="btn sm sec" data-c="${esc(p.pid)}">취소</button>` : ''}</div>`).join('') : '<div class="empty">아직 제안이 없어요.</div>';
   };
   mine();
+  if (old) api('home').then(d => {
+    if (my !== SEQ) return; cache.set('c_home', d);
+    if (JSON.stringify(d) === JSON.stringify(old)) return;
+    S.tt = d.tt; S.me = d.me; Object.assign(tt, S.tt); mkTaken();
+    if (!$('.veil')) drawSeats(); mine();
+  }).catch(() => {});
   $('#mine').onclick = async e => {
     const b = e.target.closest('[data-c]'); if (!b) return;
     if (!await ask('이 제안을 취소할까요?', '제안 취소', true)) return;
-    try { await api('cancelProposal', { pid: b.dataset.c }); [S.tt, S.me] = await Promise.all([api('timetable'), api('me')]); Object.assign(tt, S.tt); drawSeats(); mine(); toast('취소했어요'); } catch (x) { toast(x.message); }
+    try { await api('cancelProposal', { pid: b.dataset.c }); const d = await api('home'); cache.set('c_home', d); S.tt = d.tt; S.me = d.me; Object.assign(tt, S.tt); mkTaken(); drawSeats(); mine(); toast('취소했어요'); } catch (x) { toast(x.message); }
   };
 }
 
@@ -232,9 +252,13 @@ async function vMy() {
   let month = S.month || ym();
   loading();
   const draw = async () => {
-    const my = SEQ;
-    try { S.me = await api('me', { month }); } catch (e) { return fail(e); }
-    if (my !== SEQ) return;
+    const my = SEQ, key = 'c_me_' + month;
+    const old = cache.get(key);
+    if (old) { S.me = old; render(); } else loading();
+    try { const d = await api('me', { month }); if (my !== SEQ) return; cache.set(key, d); if (JSON.stringify(d) === JSON.stringify(old)) return; S.me = d; } catch (e) { if (!old) return fail(e); return; }
+    render();
+  };
+  const render = () => {
     const me = S.me, p = me.profile, E = me.estimate;
     const lines = E.lines.filter(l => !l.noClass);
     $('#view').innerHTML = `
@@ -290,13 +314,15 @@ async function vAdmin(sub) {
   $('#view').className = 'wrap wide';
   $('#view').innerHTML = `<h1 class="lt">관리</h1><div class="chips" id="atabs" style="margin-top:8px">${ATABS.map(([k, l]) => `<button class="chip" data-t="${k}" aria-pressed="${k === S.admTab}">${l}</button>`).join('')}</div><div id="apane"><div class="spin"></div></div>`;
   $('#atabs').onclick = e => { const b = e.target.closest('[data-t]'); if (b) location.hash = '#admin/' + b.dataset.t; };
-  const my = SEQ;
-  try { S.adm = await api('adminData'); } catch (e) { $('#apane').innerHTML = `<div class="g"><div class="empty">${esc(e.message)}</div></div>`; return; }
-  if (my !== SEQ) return;
+  const my = SEQ, old = cache.get('c_adm');
   const P = { members: aMembers, classes: aClasses, proposals: aProposals, attendance: aAttendance, billing: aBilling, exams: aExams, board: aBoard, settings: aSettings }[S.admTab] || aMembers;
-  P($('#apane'));
+  if (old) { S.adm = old; P($('#apane')); }
+  try { const d = await api('adminData'); if (my !== SEQ) return; cache.set('c_adm', d); if (old && JSON.stringify(d) === JSON.stringify(old)) return; S.adm = d; } catch (e) { if (!old) $('#apane').innerHTML = `<div class="g"><div class="empty">${esc(e.message)}</div></div>`; return; }
+  if ($('.veil')) return;
+  const P2 = { members: aMembers, classes: aClasses, proposals: aProposals, attendance: aAttendance, billing: aBilling, exams: aExams, board: aBoard, settings: aSettings }[S.admTab] || aMembers;
+  P2($('#apane'));
 }
-const reloadAdm = async () => { S.adm = await api('adminData'); vAdmin(S.admTab); };
+const reloadAdm = async () => { S.adm = await api('adminData'); cache.set('c_adm', S.adm); vAdmin(S.admTab); };
 const memberOpts = sel => opt(S.adm.members.filter(m => m.status !== '탈퇴').map(m => [m.id, `${m.name} (${m.label})`]), sel);
 
 function aMembers(el) {
@@ -343,7 +369,7 @@ function memberForm(m) {
 
 async function aClasses(el) {
   const cs = S.adm.classes, st = S.adm.settings;
-  let tt; try { tt = await api('timetable'); } catch (e) { tt = null; }
+  const tt = S.adm.tt;
   el.innerHTML = `<div class="hd">확정 시간표<span class="sp"></span><button class="btn sm" id="add">+ 수업 추가</button></div>
     ${tt ? ttGrid(tt) + legend() : ''}
     <p class="cap">수업 목록 (요일순)</p>
@@ -515,7 +541,7 @@ async function route() {
   const my = ++SEQ;
   const h = location.hash.slice(1) || 'home', [r, sub] = h.split('/');
   $('#view').className = 'wrap'; $('#view').onclick = null;
-  if (S.role === 'member' && !S.me && CFG.api) { try { S.me = await api('me'); } catch (e) {} }
+  if (S.role === 'member' && !S.me) { const c = cache.get('c_home'); if (c) S.me = c.me; }
   if (my !== SEQ) return;
   chrome(r);
   window.scrollTo(0, 0);

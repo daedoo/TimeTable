@@ -125,14 +125,33 @@ function confirmMark(kind) {
   cf.querySelector('.yes').onclick = async e => {
     e.target.disabled = true;
     if (kind === 'in' && who.in) { cf.remove(); return done({ kind, time: who.in, already: true }); }
-    try { const r = await api('kioskMark', { kiosk, pin, kind }); cf.remove(); done(r); }
-    catch (x) { cf.querySelector('p').textContent = x.message; cf.querySelector('p').className = 'warn'; e.target.disabled = false; }
+    if (kind === 'out' && !who.in) {   // 서버가 거절할 상황이라 기다렸다가 결과를 보여 줌
+      try { const r = await api('kioskMark', { kiosk, pin, kind }); cf.remove(); done(r); }
+      catch (x) { cf.querySelector('p').textContent = x.message; cf.querySelector('p').className = 'warn'; e.target.disabled = false; }
+      return;
+    }
+    // 바로 완료 화면을 보여 주고, 저장은 뒤에서 (실패하면 3번까지 다시 시도)
+    const d = nowKST(), t = String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0');
+    const name = who.name, p = pin;
+    cf.remove(); done({ kind, time: t });
+    (async () => {
+      for (let i = 0; i < 3; i++) {
+        try { await api('kioskMark', { kiosk, pin: p, kind }); return; }
+        catch (x) { if (/번호|등원 기록|골라/.test(x.message)) { alertFail(name, x.message); return; } await new Promise(r => setTimeout(r, 1500 * (i + 1))); }
+      }
+      alertFail(name, '인터넷 연결 문제로 저장하지 못했어요.');
+    })();
   };
 }
 function done(r) {
   const label = r.kind === 'in' ? '등원' : '하원';
   $('#card').innerHTML = `<div class="ok"><svg viewBox="0 0 50 50"><path d="M13 26l8 8 16-18"/></svg></div><div class="who">${esc(who.name)}</div><div class="say">${r.time} ${label}${r.already ? '(이미 기록됨)' : ''} ${r.kind === 'in' ? '— 오늘도 힘내요!' : '— 수고했어요, 조심히 가요!'}</div>`;
   resetSoon(3500);
+}
+function alertFail(name, msg) {
+  const cf = document.createElement('div'); cf.className = 'cf';
+  cf.innerHTML = `<div class="box" role="alertdialog"><h2>${esc(name)}, 다시 눌러 주세요</h2><p class="warn">${esc(msg)}</p><div class="row" style="grid-template-columns:1fr"><button class="yes">확인</button></div></div>`;
+  document.body.append(cf); cf.querySelector('.yes').onclick = () => { cf.remove(); home(); };
 }
 function register(msg) {
   $('#card').innerHTML = `${face}<div class="say">이 태블릿을 등원기로 등록해요</div><p class="foot" style="margin:0 0 14px">${esc(msg || '처음 한 번만, 선생님(관리자)이 로그인하면 돼요.')}</p>
