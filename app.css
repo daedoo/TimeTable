@@ -219,3 +219,13 @@ table.lst .num{text-align:right;font-variant-numeric:tabular-nums;white-space:no
 .tab a{flex:1;min-width:0;max-width:96px}
 .info a{color:var(--tint);font-weight:700;text-decoration:none}
 .pc.mine .pu li[style]{color:rgba(255,255,255,.85)!important}
+/* 수업 준비 */
+.r.prep{align-items:flex-start;gap:12px}
+.r.prep input[type=checkbox]{width:22px;height:22px;flex:none;margin-top:2px;accent-color:var(--tint)}
+.r.prep .l{display:flex;flex-direction:column;gap:3px}
+.r.prep.done .l{opacity:.45;text-decoration:line-through}
+.pkd{font-size:11px;font-weight:800;color:var(--tint);letter-spacing:.02em}
+.pchips{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.pchip{font-size:12px;padding:2px 8px;border-radius:8px;background:var(--fill);color:var(--mut)}
+.pbuy{font-size:13px;font-weight:700;color:var(--tint);text-decoration:none;margin-top:2px}
+.r.prep .btn{align-self:flex-start;margin-top:4px}

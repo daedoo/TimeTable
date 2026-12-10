@@ -11,7 +11,7 @@ const min = t => { const [h, m] = String(t).split(':').map(Number); return h * 6
 const hm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
 const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} } };
 let SEQ = 0;
-const S = { token: store.get('saem_t'), role: store.get('saem_r'), me: null, tt: null, adm: null, admTab: 'members' };
+const S = { token: store.get('saem_t'), role: store.get('saem_r'), me: null, tt: null, adm: null, admTab: 'prep' };
 
 
 /* ── 내 교재 (curriculum.js) ──
@@ -435,12 +435,12 @@ function openNote(n, reload) {
     try { toast('받는 중…'); const d = await api('file', { fid: f.dataset.f }); const a = document.createElement('a'); a.href = 'data:' + d.mime + ';base64,' + d.data; a.download = d.name; a.click(); } catch (x) { toast(x.message); }
   });
 }
-function noteForm(n, done) {
-  const books = notesBooks();
+function noteForm(n, done, pre) {
+  const books = notesBooks(), P0 = n || pre || null;
   const s = sheet(n ? '노트 수정' : '강의 노트 쓰기', `<div class="g">
-    <div class="r"><label for="n-book">교재</label><select id="n-book">${opt(books.map(b => [b.id, b.sn]), n ? n.book : '')}</select></div>
-    <div class="r"><label for="n-seq">회차</label><input id="n-seq" type="number" min="1" max="60" value="${n ? n.seq : 1}"></div>
-    <div class="r"><label for="n-title">제목</label><input id="n-title" value="${esc(n ? n.title : '')}" placeholder="예: 화자의 정서와 태도"></div>
+    <div class="r"><label for="n-book">교재</label><select id="n-book">${opt(books.map(b => [b.id, b.sn]), P0 ? P0.book : '')}</select></div>
+    <div class="r"><label for="n-seq">회차</label><input id="n-seq" type="number" min="1" max="60" value="${P0 ? P0.seq : 1}"></div>
+    <div class="r"><label for="n-title">제목</label><input id="n-title" value="${esc(P0 ? P0.title || '' : '')}" placeholder="예: 화자의 정서와 태도"></div>
     <div class="r col"><label for="n-body">핵심 정리</label><textarea id="n-body" style="min-height:140px" placeholder="링크를 붙이면 누를 수 있게 보여요.">${esc(n ? n.body : '')}</textarea></div>
     <div class="r"><label for="n-video">유튜브 주소</label><input id="n-video" value="${esc(n ? n.video : '')}" placeholder="https://youtu.be/…" autocapitalize="none"></div>
     <div class="r col"><label for="n-clips">클립 (한 줄에 하나)</label><textarea id="n-clips" style="min-height:110px;font-family:ui-monospace,monospace;font-size:14px" placeholder="12:30-18:10 화자의 정서와 태도&#10;1:02:05-1:10:00 기출 풀이">${esc(n ? n.clips.map(c => `${tStr(c.s)}-${tStr(c.e)} ${c.t}`).join('\n') : '')}</textarea></div></div>
@@ -487,6 +487,93 @@ async function vRules() {
       <div class="r"><span class="l">교습소 등록번호</span><span class="v" style="color:var(--mut)">등록 예정</span></div>
       <div class="r"><span class="l">주소</span><span class="v" style="text-align:right">경기 안양시 동안구 부림로 48<br>초원아파트 상가동 302호</span></div>
       <div class="r"><span class="l">전화</span><span class="v">010-3707-0531</span></div></div>`;
+}
+
+
+/* ── 수업 준비 (관리자 할 일): 시간표 × 연간 계획 ── */
+async function aPrep(el) {
+  if (!CUR) { el.innerHTML = '<div class="g"><div class="empty">curriculum.js를 불러오지 못했어요.</div></div>'; return; }
+  const A = S.adm, tt = A.tt, now = new Date(), BK = Object.fromEntries(CUR.B.map(b => [b.id, b]));
+  let done = []; try { done = JSON.parse((A.settings || {}).prep_done || '[]'); } catch (e) {}
+  const mem = Object.fromEntries(A.members.map(m => [m.id, m]));
+  const live = c => (!c.to || c.to >= ds(now));
+  const keyOf = (m, y) => { const k = gradeKey(m); return y > now.getFullYear() ? nextKey(k) || k : k; };
+  const wk0 = mon(now), weeks = [0, 1].map(i => { const a = new Date(wk0); a.setDate(a.getDate() + 7 * i); const z = new Date(a); z.setDate(z.getDate() + 6); return { a, z, i }; });
+  const plans = {}; const YPf = y => plans[y] || (plans[y] = yearPlan(y));
+  const pageOf = (b, parts, n) => { const U = unitsOf(b, parts).length; return b.pg && U ? Math.max(1, Math.round(b.pg * n / U)) : 0; };
+  const chip = c => `<span class="pchip">${esc(c.day)} ${esc(c.start)} ${esc(c.title)}</span>`;
+  const items = [];   // {sec, key, html}
+  // 1) 주별 예습: EBS(교재·분량별로 묶음)
+  weeks.forEach(W => {
+    const y = W.a.getFullYear(), YP = YPf(y), wi = YP.W.findIndex(d => ds(d) === ds(W.a));
+    const G = {};
+    A.classes.filter(c => (c.type === 'e' || c.type === 'ne') && live(c)).forEach(c => {
+      const ks = [...new Set(String(c.members || '').split(',').map(s => mem[s.trim()]).filter(Boolean).map(m => keyOf(m, y)))];
+      ks.forEach(k => {
+        const x = wi > -1 && YP.plan[k] && YP.plan[k][wi]; if (!x) return;
+        const gk = x.rest ? 'rest' : x.b.id + '|' + (x.review ? 'review' : x.units.map(u => u.t).join('|'));
+        (G[gk] = G[gk] || { x, k, cs: new Set(), ks: new Set() }).cs.add(c); G[gk].ks.add(k);
+      });
+    });
+    Object.entries(G).forEach(([gk, g]) => {
+      const x = g.x, cs = [...g.cs];
+      if (x.rest) { items.push({ sec: W.i, kind: '쉼', key: '', html: `<b>쉬는 주 · ${esc(x.rest)}</b><small>수업 없음</small>` }); return; }
+      const row = CUR.PLAN[g.k].find(r => r[0] === x.b.id), pg = x.review ? 0 : pageOf(x.b, row && row[3], x.units.length);
+      items.push({ sec: W.i, kind: '예습', key: `w:${ds(W.a)}:${gk}`.slice(0, 120), html: `<b>${esc(x.b.sn)} · ${x.review ? '복습·단원 평가 준비' : esc(x.units.map(u => u.t).join(', '))}</b><small>${[...g.ks].join('·')} · ${x.j}/${x.of}주${pg ? ` · 약 ${pg}쪽` : ''}${x.ov ? ' · 📌 ' + esc(x.ov) : ''}</small><span class="pchips">${cs.map(chip).join('')}</span>` });
+    });
+    // 특강 회차
+    spGroups(tt).forEach(g => {
+      g.ss.filter(s => s.d >= W.a && s.d <= new Date(W.z.getTime() + 864e5 - 1)).forEach(s => items.push({ sec: W.i, kind: '특강', key: `s:${g.cs[0].cid}:${s.n}`, html: `<b>${esc(g.title)} · ${s.n}회차</b><small>${s.d.getMonth() + 1}/${s.d.getDate()}(${s.c.day}) ${esc(s.c.start)}${s.units.length ? ' · ' + esc(s.units.map(u => u.t).join(', ')) : ''}${g.b && s.units.length ? ` · 약 ${pageOf(g.b, null, s.units.length)}쪽` : ''}</small>` }));
+      g.skip.filter(s => s.d >= W.a && s.d <= W.z).forEach(s => items.push({ sec: W.i, kind: '특강', key: '', html: `<b>${esc(g.title)} · 휴강</b><small>${s.d.getMonth() + 1}/${s.d.getDate()}(${s.c.day}) ${esc(s.why)} · 진도 한 주 밀림</small>` }));
+    });
+    // 보강
+    (A.makeups || []).filter(x => x.status === '승인' && x.date >= ds(W.a) && x.date <= ds(W.z)).forEach(x => { const m = mem[x.id];
+      items.push({ sec: W.i, kind: '보강', key: `m:${x.mid}`, html: `<b>보강 · ${esc(m ? m.name : x.id)}</b><small>${esc(x.date.slice(5).replace('-', '/'))}(${esc(dayOf(x.date))}) ${esc(x.start)}–${esc(x.end)} · ${esc(TY[x.type] || '')}${x.memo ? ' · ' + esc(x.memo) : ''}</small>` }); });
+  });
+  // 2) 선생님용 교재 구입: 4주 안에 새로 시작하는 교재
+  const buy = {};
+  for (let i = 0; i < 5; i++) {
+    const a = new Date(wk0); a.setDate(a.getDate() + 7 * i); const y = a.getFullYear(), YP = YPf(y), wi = YP.W.findIndex(d => ds(d) === ds(a));
+    A.classes.filter(c => (c.type === 'e' || c.type === 'ne') && live(c)).forEach(c => String(c.members || '').split(',').map(s => mem[s.trim()]).filter(Boolean).forEach(m => {
+      const k = keyOf(m, y), x = wi > -1 && YP.plan[k] && YP.plan[k][wi];
+      if (x && !x.rest && x.j === 1) (buy[x.b.id] = buy[x.b.id] || { b: x.b, a, ks: new Set() }).ks.add(k);
+    }));
+  }
+  spGroups(tt).forEach(g => { if (g.b && g.ss[0] && g.ss[0].d >= wk0 && (g.ss[0].d - wk0) < 35 * 864e5) (buy[g.b.id] = buy[g.b.id] || { b: g.b, a: g.ss[0].d, ks: new Set() }).ks.add(g.title); });
+  Object.values(buy).forEach(v => items.push({ sec: 'buy', kind: '구입', key: `b:${v.b.id}:${v.a.getFullYear()}`, html: `<b>${esc(v.b.n)}</b><small>${fmtD(v.a)} 주 시작 · ${[...v.ks].join(', ')}${v.b.st && !v.b.u ? ' · ' + esc(v.b.st) : ''}</small>${v.b.u ? `<a class="pbuy" href="${CUR.Y24 + v.b.u}" target="_blank" rel="noopener">예스24 ›</a>` : ''}` }));
+  el.innerHTML = '<div class="spin"></div>';
+  // 3) 강의 노트: 최근 2주 결석이 있는 수업 중 노트 없는 회차
+  let att = [];
+  try { const ms = [ym(), shiftMonth(ym(), -1)]; const r = await Promise.all(ms.map(month => api('attendanceList', { month }))); att = r.flatMap(d => d.rows); if (!S.notes) await loadNotes(); } catch (e) {}
+  const came = new Set(att.filter(a => a['in']).map(a => a.id + '|' + a.date)), noteKey = new Set((S.notes || []).map(n => n.book + '|' + n.seq)), seenN = {};
+  for (let i = 1; i <= 14; i++) {
+    const d = new Date(now); d.setDate(d.getDate() - i); const dd = ds(d), dw = '일월화수목금토'[d.getDay()], y = d.getFullYear(), YP = YPf(y), wi = YP.W.findIndex(w => ds(w) === ds(mon(d)));
+    A.classes.filter(c => c.day === dw && (!c.from || c.from <= dd) && (!c.to || dd <= c.to)).forEach(c => {
+      const ids = String(c.members || '').split(',').map(s => s.trim()).filter(Boolean), abs = ids.filter(id => !came.has(id + '|' + dd)); if (!abs.length || abs.length === ids.length && !att.some(a => a.date === dd)) return;
+      let book = '', seq = 0;
+      if (c.type === 'e' || c.type === 'ne') { const m = mem[abs[0]]; const x = m && wi > -1 && YP.plan[keyOf(m, y)] && YP.plan[keyOf(m, y)][wi]; if (!x || x.rest || x.review) return; book = x.b.id; seq = x.j; }
+      else if (c.type === 's') { const g = spGroups(tt).find(g => g.cs.some(z => z.cid === c.cid)), s = g && g.ss.find(s => ds(s.d) === dd); if (!s || !g.b) return; book = g.b.id; seq = s.n; }
+      else return;
+      if (noteKey.has(book + '|' + seq) || seenN[book + '|' + seq]) return; seenN[book + '|' + seq] = 1;
+      items.push({ sec: 'note', kind: '노트', key: `n:${book}:${seq}`, book, seq, html: `<b>${esc(BK[book] ? BK[book].sn : book)} ${seq}회차 노트</b><small>${dd.slice(5).replace('-', '/')}(${dw}) ${esc(c.title)} · 결석 ${abs.map(id => mem[id] ? mem[id].name : id).join(', ')}</small><button class="btn sm sec" data-wn="${esc(book)}|${seq}">노트 쓰기</button>` });
+    });
+  }
+  const draw = () => {
+    const box = (sec, title, sub) => { const L = items.filter(x => x.sec === sec).sort((a, b) => done.includes(a.key) - done.includes(b.key)); const left = L.filter(x => x.key && !done.includes(x.key)).length;
+      return `<h2 class="hd">${title}${left ? ` <span class="pill no">${left}</span>` : ''}<span class="sp"></span><small style="font-weight:500;color:var(--mut);font-size:13px">${sub || ''}</small></h2><div class="g">${L.length ? L.map(x => `<div class="r prep${done.includes(x.key) ? ' done' : ''}">${x.key ? `<input type="checkbox" data-pk="${esc(x.key)}" ${done.includes(x.key) ? 'checked' : ''} aria-label="완료">` : '<span style="width:22px;flex:none"></span>'}<span class="l"><span class="pkd">${x.kind}</span>${x.html}</span></div>`).join('') : '<div class="empty">할 일이 없어요.</div>'}</div>`; };
+    el.innerHTML = `<div class="hd">수업 준비<span class="sp"></span><small style="font-weight:500;color:var(--mut);font-size:13px">시간표의 학생 학년 × 연간 계획 기준</small></div>
+      ${box(0, '이번 주', `${fmtD(weeks[0].a)} ~ ${fmtD(weeks[0].z)}`)}${box(1, '다음 주', `${fmtD(weeks[1].a)} ~ ${fmtD(weeks[1].z)}`)}
+      ${box('buy', '교재 구입', '4주 안에 시작하는 교재')}${box('note', '강의 노트 작성', '최근 2주 결석 · 노트 없는 회차')}
+      <p class="foot">예습 분량의 쪽수는 교재 전체 쪽수를 목차 수로 나눈 대략값이에요. 체크는 서버에 저장돼서 어느 기기에서 봐도 같아요.</p>`;
+  };
+  draw();
+  el.onclick = async e => {
+    const wn = e.target.closest('[data-wn]'); if (wn) { const [book, seq] = wn.dataset.wn.split('|'); noteForm(null, async () => { await loadNotes(true); aPrep(el); }, { book, seq: +seq, title: '' }); return; }
+    const cb = e.target.closest('[data-pk]'); if (!cb) return;
+    cb.disabled = true;
+    try { const r = await api('prepToggle', { key: cb.dataset.pk, done: cb.checked }); done = r.done; A.settings = A.settings || {}; A.settings.prep_done = JSON.stringify(done); cache.set('c_adm', A); draw(); }
+    catch (x) { toast(x.message); cb.checked = !cb.checked; cb.disabled = false; }
+  };
 }
 
 /* ── API ── */
@@ -850,10 +937,10 @@ async function download(fid) {
 }
 
 /* ── 관리자 ── */
-const ATABS = [['members', '회원'], ['classes', '시간표'], ['plan', '연간 계획'], ['proposals', '제안'], ['makeups', '보강'], ['attendance', '출결'], ['billing', '수강료'], ['exams', '시험기간'], ['notes', '강의 노트'], ['board', '자료실'], ['settings', '설정']];
+const ATABS = [['prep', '수업 준비'], ['members', '회원'], ['classes', '시간표'], ['plan', '연간 계획'], ['proposals', '제안'], ['makeups', '보강'], ['attendance', '출결'], ['billing', '수강료'], ['exams', '시험기간'], ['notes', '강의 노트'], ['board', '자료실'], ['settings', '설정']];
 async function vAdmin(sub) {
   if (S.role !== 'admin') { location.hash = '#login'; return; }
-  S.admTab = sub || S.admTab;
+  S.admTab = sub || S.admTab || 'prep';
   $('#view').className = 'wrap wide';
   const nowD = new Date(), bookAlert = (nowD.getMonth() === 10 && nowD.getDate() >= 20) || nowD.getMonth() === 11;
   const cnt = d => ({ proposals: d ? d.proposals.filter(p => p.status === '검토 중').length : 0, makeups: d ? (d.makeups || []).filter(x => x.status === '검토 중').length : 0 });
@@ -861,12 +948,12 @@ async function vAdmin(sub) {
   $('#view').innerHTML = `<h1 class="lt">관리</h1>${bookAlert ? `<div class="notice" style="margin-top:10px">📚 내년 EBS 교재를 확인할 때예요. 개정·출간 여부를 보고 Claude에게 교재·목차·표지 갱신을 요청해 주세요.</div>` : ''}<div class="chips" id="atabs" style="margin-top:8px">${tabsHtml(cache.get('c_adm'))}</div><div id="apane"><div class="spin"></div></div>`;
   $('#atabs').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; location.hash = b.dataset.t === 'plan' ? '#plan' : b.dataset.t === 'notes' ? '#notes' : '#admin/' + b.dataset.t; };
   const my = SEQ, old = cache.get('c_adm');
-  const P = { members: aMembers, classes: aClasses, proposals: aProposals, makeups: aMakeups, attendance: aAttendance, billing: aBilling, exams: aExams, board: aBoard, settings: aSettings }[S.admTab] || aMembers;
+  const P = { prep: aPrep, members: aMembers, classes: aClasses, proposals: aProposals, makeups: aMakeups, attendance: aAttendance, billing: aBilling, exams: aExams, board: aBoard, settings: aSettings }[S.admTab] || aMembers;
   if (old) { S.adm = old; P($('#apane')); }
   try { const d = await api('adminData'); if (my !== SEQ) return; cache.set('c_adm', d); if (old && JSON.stringify(d) === JSON.stringify(old)) return; S.adm = d; } catch (e) { if (!old) $('#apane').innerHTML = `<div class="g"><div class="empty">${esc(e.message)}</div></div>`; return; }
   if ($('.veil')) return;
   $('#atabs').innerHTML = tabsHtml(S.adm);
-  const P2 = { members: aMembers, classes: aClasses, proposals: aProposals, makeups: aMakeups, attendance: aAttendance, billing: aBilling, exams: aExams, board: aBoard, settings: aSettings }[S.admTab] || aMembers;
+  const P2 = { prep: aPrep, members: aMembers, classes: aClasses, proposals: aProposals, makeups: aMakeups, attendance: aAttendance, billing: aBilling, exams: aExams, board: aBoard, settings: aSettings }[S.admTab] || aMembers;
   P2($('#apane'));
 }
 const reloadAdm = async () => { S.adm = await api('adminData'); cache.set('c_adm', S.adm); vAdmin(S.admTab); };
