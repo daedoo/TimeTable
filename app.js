@@ -14,7 +14,8 @@ let SEQ = 0;
 const S = { token: store.get('saem_t'), role: store.get('saem_r'), me: null, tt: null, adm: null, admTab: 'members' };
 
 
-/* ── 내 교재 (curriculum.js) ── */
+/* ── 내 교재 (curriculum.js) ──
+   교습소 학년도는 1~12월. 회원 학년은 매년 1월 1일 서버에서 자동으로 올라갑니다. */
 const CUR = window.SAEM_CUR;
 function gradeKey(p) {
   let L = p.level, g = +p.grade;
@@ -22,26 +23,137 @@ function gradeKey(p) {
   return L && g ? L + g : '';
 }
 const nextKey = k => ({ 초4: '초5', 초5: '초6', 초6: '중1', 중1: '중2', 중2: '중3', 중3: '고1', 고1: '고2', 고2: '고3' })[k];
-const QN = ['①', '②', '③', '④'], QM = ['3~5월', '6~8월', '9~11월', '12~2월'];
+const QN = ['①', '②', '③', '④'];
+const qi = w => QN.indexOf(String(w).trim()[0]);
+const bought = { get: () => { try { return JSON.parse(store.get('saem_bought') || '[]'); } catch (e) { return []; } }, has: id => bought.get().includes(id),
+  add: ids => store.set('saem_bought', JSON.stringify([...new Set([...bought.get(), ...ids])])), del: id => store.set('saem_bought', JSON.stringify(bought.get().filter(x => x !== id))) };
+function bookPlan(p) {
+  if (!CUR || !p) return null;
+  const k0 = gradeKey(p), mo = new Date().getMonth() + 1;
+  const pre = mo <= 2;                                   // 1·2월은 학교보다 앞선 ‘예비’ 학년
+  const k = k0, Y = CUR.PLAN[k];
+  if (!Y) return { k, none: true };
+  const BK = Object.fromEntries(CUR.B.map(b => [b.id, b]));
+  const n = Math.max(...Y.map(r => qi(r[1]))) + 1, span = 12 / n, q = Math.floor((mo - 1) / span);
+  const range = i => `${i * span + 1}~${(i + 1) * span}월`;
+  const rows = Y.map(([id, w, rg]) => ({ b: BK[id], w, rg, i: qi(w) }));
+  const nk = nextKey(k), NY = nk && CUR.PLAN[nk];
+  const cur = rows.filter(r => r.i === q);
+  const next = q + 1 < n ? rows.filter(r => r.i === q + 1) : NY ? NY.filter(r => qi(r[1]) === 0).map(([id, w, rg]) => ({ b: BK[id], w, rg, i: 0, nk })) : [];
+  const lastMonth = (mo - 1) % span === span - 1;        // 다음 책을 준비할 때
+  return { k, pre, n, span, q, range, rows, cur, next, nk, NY, BK, lastMonth };
+}
+/* 지금 사야 할 책: 이번 구간 책 + (구간 마지막 달이면) 다음 구간 책 — 산 책은 빼고 */
+function toBuy(p) {
+  const P = bookPlan(p); if (!P || P.none) return null;
+  const now = P.cur.filter(r => r.b.u && !bought.has(r.b.id)), soon = P.lastMonth ? P.next.filter(r => r.b.u && !bought.has(r.b.id)) : [];
+  return now.length || soon.length ? { now, soon, P } : null;
+}
+const covImg = b => `<img data-cov="${esc(b.id)}" alt="" style="width:34px;height:46px;object-fit:cover;border-radius:4px;flex:none;background:var(--fill)${window.SAEM_COV && window.SAEM_COV[b.id] ? '' : ';visibility:hidden'}"${window.SAEM_COV && window.SAEM_COV[b.id] ? ` src="${window.SAEM_COV[b.id]}"` : ''}>`;
+addEventListener('saem-cov', () => $$('img[data-cov]').forEach(i => { const s = window.SAEM_COV[i.dataset.cov]; if (s) { i.src = s; i.style.visibility = ''; } }));
 function myBooks(p) {
-  if (!CUR) return '';
-  const k = gradeKey(p), Y = CUR.PLAN[k], BK = Object.fromEntries(CUR.B.map(b => [b.id, b]));
-  const tab = { 초: 'e', 중: 'm', 고: 'h' }[k[0]] || 'e';
-  const head = `<h2 class="hd">내 교재<span class="sp"></span><a class="btn sm sec" href="books.html#grade-${tab}">전체 커리큘럼</a></h2>`;
-  if (!Y) return head + `<div class="g"><div class="empty">${k ? esc(k) + ' 커리큘럼은 준비 중이에요.' : '학년 정보가 없어요. 선생님께 알려 주세요.'}</div></div>`;
-  const mo = new Date().getMonth() + 1, q = mo >= 3 && mo <= 5 ? 0 : mo <= 8 && mo >= 6 ? 1 : mo >= 9 && mo <= 11 ? 2 : 3;
-  const qi = w => QN.indexOf(String(w).trim()[0]);
-  const row = (b, w, rg, tag) => {
-    const url = b.u ? CUR.Y24 + b.u : '', inner = `<span class="l"><b>${esc(w)} ${esc(b.n)}</b><small>${esc(rg || b.d)}${b.st && !b.u ? ' · ' + esc(b.st) : ''}</small></span>${tag || ''}<span class="v" style="color:var(--tint)">${url ? '구매 ›' : ''}</span>`;
-    return url ? `<a class="r" href="${url}" target="_blank" rel="noopener">${inner}</a>` : `<div class="r">${inner}</div>`;
+  const P = bookPlan(p); if (!P) return '';
+  const tab = { 초: 'e', 중: 'm', 고: 'h' }[(P.k || '?')[0]] || 'e';
+  const head = `<h2 class="hd" id="mybooks">내 교재<span class="sp"></span><a class="btn sm sec" href="books.html#grade-${tab}">전체 커리큘럼</a></h2>`;
+  if (P.none) return head + `<div class="g"><div class="empty">${P.k ? esc(P.k) + ' 커리큘럼은 준비 중이에요.' : '학년 정보가 없어요. 선생님께 알려 주세요.'}</div></div>`;
+  const row = (r, tag) => {
+    const b = r.b, url = b.u ? CUR.Y24 + b.u : '', has = bought.has(b.id);
+    return `<div class="r" style="gap:12px;align-items:flex-start">${covImg(b)}<span class="l"><b>${esc(r.w)} ${esc(b.n)}</b><small>${esc(r.rg || b.d)}${b.st && !b.u ? ' · ' + esc(b.st) : ''}</small>
+      <span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px">${tag || ''}${url ? `<button class="pill ${has ? 'ok' : ''}" data-bt="${esc(b.id)}" style="border:0;cursor:pointer">${has ? '✓ 샀어요' : '샀어요?'}</button><a href="${url}" target="_blank" rel="noopener" style="color:var(--tint);font-size:14px;font-weight:600;margin-left:auto">예스24에서 구매 ›</a>` : ''}</span></span></div>`;
   };
-  const NOW = '<span class="pill ok">지금</span>', NEXT = '<span class="pill hold">다음에 준비</span>';
-  let nextShown = false;
-  const rows = Y.map(([id, w, rg]) => { const i = qi(w); let tag = ''; if (i === q) tag = NOW; else if (i === q + 1 && !nextShown) { tag = NEXT; nextShown = true; } return row(BK[id], w, rg, tag); }).join('');
-  let pre = '';
-  const nk = nextKey(k);
-  if (q === 3 && nk && CUR.PLAN[nk]) pre = `<p class="cap">예비 ${esc(nk)} · 3월부터</p><div class="g">${CUR.PLAN[nk].filter(r => qi(r[1]) === 0).map(([id, w, rg]) => row(BK[id], w, rg, NEXT)).join('')}</div>`;
-  return head + `<p class="cap">${esc(k)} · 3개월에 한 권 (지금은 ${QM[q]})</p><div class="g">${rows}</div>${pre}<p class="foot">‘구매’를 누르면 예스24 상품 페이지가 열려요. 교재는 3개월마다 ①→④ 순서로 진행해요.</p>`;
+  const NOW = '<span class="pill no">지금 필요</span>', NEXT = '<span class="pill hold">다음에 준비</span>';
+  const nextIds = P.next.map(r => r.b.id);
+  const rows = P.rows.map(r => row(r, r.i === P.q ? NOW : P.q + 1 < P.n && nextIds.includes(r.b.id) ? NEXT : '')).join('');
+  const pre = P.q === P.n - 1 && P.NY ? `<p class="cap">예비 ${esc(P.nk)} · 내년 1월부터</p><div class="g">${P.next.map(r => row(r, NEXT)).join('')}</div>` : '';
+  return head + `<p class="cap">${P.pre ? '예비 ' : ''}${esc(P.k)} · ${P.span}개월에 한 권 (지금은 ${P.range(P.q)})</p><div class="g">${rows}</div>${pre}
+    <p class="foot">‘구매’를 누르면 예스24 상품 페이지가 열려요. 산 책은 ‘샀어요?’를 눌러 표시해 두면 알림이 사라져요.</p>`;
+}
+function buyNote(p) {
+  const T = toBuy(p); if (!T) return '';
+  const nm = r => `<b style="color:var(--red)">${esc(r.w)} ${esc(r.b.n)}</b>`, sn = r => `<b style="color:var(--amber)">${esc(r.w)} ${esc(r.b.n)}</b>`;
+  return `<a class="buynote" href="#my" data-goto-books>
+    <span class="bn-h">📚 교재 준비하셨나요?</span>
+    ${T.now.length ? `<span>지금 필요한 책 ${T.now.map(nm).join(', ')}</span>` : ''}
+    ${T.soon.length ? `<span>${T.P.next[0] && T.P.next[0].nk ? `내년 1월(예비 ${esc(T.P.nk)})` : '다음 달'}부터 쓸 책 ${T.soon.map(sn).join(', ')}</span>` : ''}
+    <span class="bn-go">교재 안내 보기 ›</span></a>`;
+}
+
+
+/* ── 수업 진행 현황: 목차를 학년도(1~12월) 주차로 나눔 ── */
+function unitsOf(b, parts) {
+  if (b.un) return b.un.map(t => ({ t, p: '' }));
+  if (!b.toc) return [];
+  const out = []; let part = '', had = true;
+  const flush = () => { if (part && !had) out.push({ t: part, p: part }); };
+  b.toc.forEach(x => {
+    if (x[0] === '#') { flush(); part = x.slice(1); had = false; return; }
+    had = true;
+    const [h, rest] = x.includes(' — ') ? x.split(' — ') : ['', x];
+    (rest.includes(' · ') ? rest.split(' · ') : [rest]).forEach(s => out.push({ t: (h ? h.replace(/^\d+\s*/, '') + ': ' : '') + s.trim(), p: part }));
+  });
+  flush();
+  return parts ? out.filter(u => parts.includes(u.p)) : out;
+}
+function weeksOf(Y) { const d = new Date(Y, 0, 1), out = []; while (d.getDay() !== 1) d.setDate(d.getDate() + 1); while (d.getFullYear() === Y) { out.push(new Date(d)); d.setDate(d.getDate() + 7); } return out; }
+function yearPlan(Y) {
+  if (!CUR) return null;
+  const BK = Object.fromEntries(CUR.B.map(b => [b.id, b])), W = weeksOf(Y), plan = {};
+  Object.entries(CUR.PLAN).forEach(([k, rows]) => {
+    const n = Math.max(...rows.map(r => qi(r[1]))) + 1, span = 12 / n;
+    const terms = Array.from({ length: n }, (_, i) => W.map((d, w) => ({ d, w })).filter(x => Math.floor(x.d.getMonth() / span) === i));
+    plan[k] = W.map(() => null);
+    terms.forEach((tw, i) => {
+      const rs = rows.filter(r => qi(r[1]) === i); if (!rs.length) return;
+      const [id, w, rg, parts] = rs[0], b = BK[id], U = unitsOf(b, parts), extra = rs.slice(1).map(r => BK[r[0]]);
+      const teach = Math.max(1, tw.length - 1);
+      tw.forEach(({ w: wi }, j) => {
+        let units, review = j === tw.length - 1 && tw.length > 1;
+        if (!U.length) units = [];
+        else if (review) units = [];
+        else { const a = Math.floor(j * U.length / teach), z = Math.floor((j + 1) * U.length / teach); units = U.slice(a, z); if (!units.length) units = [{ t: U[Math.min(a, U.length - 1)].t + ' (이어서 · 연습)', p: '' }]; }
+        plan[k][wi] = { b, w, rg, extra, units, review, j: j + 1, of: tw.length, months: `${i * span + 1}~${(i + 1) * span}월`, nextUnits: null };
+      });
+    });
+    plan[k].forEach((x, i) => { if (x) { const nx = plan[k][i + 1]; x.next = nx ? (nx.review ? [{ t: '복습 · 단원 평가' }] : nx.units.length ? nx.units : null) : null; x.nextB = nx && nx.b !== x.b ? nx.b : null; } });
+  });
+  return { W, plan };
+}
+const PY = 2027;   // 진도표 학년도
+const fmtD = d => `${d.getMonth() + 1}월 ${d.getDate()}일`;
+async function vProgress() {
+  if (!CUR) return fail(new Error('커리큘럼 파일(curriculum.js)을 불러오지 못했어요.'));
+  if (S.role === 'member' && !S.me) { try { const d = await api('home'); cache.set('c_home', d); S.tt = d.tt; S.me = d.me; chrome('progress'); } catch (e) {} }
+  const P = yearPlan(PY), W = P.W, now = new Date();
+  let wi = S.pw != null ? S.pw : (() => { if (now < W[0]) return 0; let i = W.findIndex((d, j) => now >= d && (!W[j + 1] || now < W[j + 1])); return i < 0 ? W.length - 1 : i; })();
+  const mine = S.role === 'member' && S.me ? (() => { const k = gradeKey(S.me.profile); return now.getFullYear() < PY ? nextKey(k) || k : k; })() : '';
+  let lv = S.pl || (mine ? mine[0] : '전체');
+  const keys = Object.keys(CUR.PLAN), col = { 초: 'var(--amber)', 중: 'var(--green)', 고: 'var(--tint)' };
+  const card = k => {
+    const x = P.plan[k][wi], me = k === mine;
+    if (!x) return '';
+    const cov = covImg(x.b), bar = Math.round(x.j / x.of * 100);
+    const body = x.review ? '<li>복습 · 단원 평가</li>' : x.units.length ? x.units.map(u => `<li>${esc(u.t)}</li>`).join('') : `<li style="color:var(--mut)">${esc(x.b.st || '교재 출간 후')} — 출간되면 주차별 진도를 올려요.</li>`;
+    return `<div class="g pc${me ? ' mine' : ''}" style="--lc:${col[k[0]]}">
+      <div class="pch">${cov}<span class="l"><span class="pgk">${esc(k)}${me ? ' <span class="pill ok">우리 아이</span>' : ''}</span><b>${esc(x.w)} ${esc(x.b.n)}</b><small>${esc(x.months)} · ${x.j}/${x.of}주${x.extra.length ? ' · ' + esc(x.extra.map(e => e.sn).join(', ')) + ' 함께' : ''}</small></span></div>
+      <div class="pbar"><i style="width:${bar}%"></i></div>
+      <ul class="pu">${body}</ul>
+      ${x.next ? `<p class="pn">다음 주 · ${x.nextB ? '<b>' + esc(x.nextB.sn) + '</b> 시작 · ' : ''}${esc(x.next.slice(0, 3).map(u => u.t).join(', '))}${x.next.length > 3 ? ' 외' : ''}</p>` : ''}
+    </div>`;
+  };
+  const draw = () => {
+    const d = W[wi], e = new Date(d); e.setDate(e.getDate() + 6);
+    const ks = keys.filter(k => lv === '전체' || k[0] === lv).sort((a, b) => (b === mine) - (a === mine));
+    $('#view').innerHTML = `<h1 class="lt">이번 주에는<br>무엇을 배우나요?</h1>
+      <p class="sub">${PY} 수업 진행 현황 · 주 4시간 EBS 선행 기준</p>
+      ${now < W[0] ? `<div class="notice" style="margin-top:12px">${PY}년 수업은 ${fmtD(W[0])}(월)에 시작해요. 첫 주 진도를 미리 보여드려요.</div>` : ''}
+      <div class="wk"><button class="btn sm sec" data-w="-1" aria-label="이전 주" ${wi ? '' : 'disabled'}>‹</button><span><b>${wi + 1}주차</b><small>${fmtD(d)}(월) ~ ${fmtD(e)}(일)</small></span><button class="btn sm sec" data-w="1" aria-label="다음 주" ${wi < W.length - 1 ? '' : 'disabled'}>›</button></div>
+      <div class="chips" id="pchips">${['전체', '초', '중', '고'].map(v => `<button class="chip" data-l="${v}" aria-pressed="${lv === v}">${v === '전체' ? '전체' : v + '등'}</button>`).join('')}</div>
+      <div class="pcs">${ks.map(card).join('')}</div>
+      <p class="foot">학교 시험 기간 6주 동안은 4시간 중 2시간을 학교별 내신으로 진행해요. 진도는 그만큼 조정될 수 있어요. 각 구간 마지막 주는 복습과 단원 평가예요.</p>`;
+    $$('[data-w]').forEach(b => b.onclick = () => { wi = S.pw = Math.max(0, Math.min(W.length - 1, wi + +b.dataset.w)); draw(); });
+    $$('#pchips [data-l]').forEach(b => b.onclick = () => { lv = S.pl = b.dataset.l; draw(); });
+  };
+  draw();
 }
 
 /* ── API ── */
@@ -122,6 +234,7 @@ const demoNote = () => `<div class="banner">아직 신청 명부(구글 시트)�
 const ICON = {
   tt: '<rect x="4" y="5.5" width="18" height="16" rx="3"/><path d="M4 10.5h18M9 3.5v4M17 3.5v4"/>',
   pr: '<path d="M5 20.5V8a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v12.5"/><path d="M3.5 20.5h19M9 12h8M13 8v8"/>',
+  pg: '<path d="M5 21V6.5A2.5 2.5 0 0 1 7.5 4H20v14H7.5A2.5 2.5 0 0 0 5 20.5"/><path d="M10 9h6M10 13h4"/>',
   my: '<circle cx="13" cy="9" r="4"/><path d="M5 22c1.5-4.2 4.5-6 8-6s6.5 1.8 8 6"/>',
   bd: '<path d="M7 3.5h8l5 5v14H7z"/><path d="M15 3.5v5h5M10 13h7M10 17h5"/>',
   ad: '<path d="M13 3.5l7.5 4v6c0 4.4-3.2 7.8-7.5 9-4.3-1.2-7.5-4.6-7.5-9v-6z"/><path d="M9.5 13l2.5 2.5 4.5-5"/>',
@@ -132,11 +245,12 @@ function chrome(route) {
   const nr = $('#navr');
   if (S.role === 'member' && S.me) nr.innerHTML = `<a class="me-chip" href="#my"><img src="assets/face-round.png" alt="">${esc(S.me.profile.name)}</a>`;
   else if (S.role === 'admin') nr.innerHTML = `<a class="me-chip" href="#admin"><img src="assets/face-round.png" alt="">관리자</a>`;
-  else nr.innerHTML = `<a class="lk" href="books.html#grade-1">교재</a><a class="me-chip" href="#login" style="padding-left:12px">로그인</a>`;
-  const tabs = S.role === 'member' ? [['home', '시간표', 'tt'], ['propose', '시간 제안', 'pr'], ['my', '마이', 'my'], ['board', '자료실', 'bd']]
-    : S.role === 'admin' ? [['home', '시간표', 'tt'], ['admin', '관리', 'ad'], ['board', '자료실', 'bd']]
-    : [['home', '시간표', 'tt'], ['books', '교재', 'bk'], ['login', '로그인', 'in']];
-  $('#tab').innerHTML = tabs.map(([r, l, i]) => `<a href="${r === 'books' ? 'books.html#grade-1' : '#' + r}" class="${r === route ? 'on' : ''}" ${r === route ? 'aria-current="page"' : ''}><svg viewBox="0 0 26 26">${ICON[i]}</svg>${l}</a>`).join('');
+  else nr.innerHTML = `<a class="lk" href="books.html">교재</a><a class="me-chip" href="#login" style="padding-left:12px">로그인</a>`;
+  const tabs = S.role === 'member' ? [['home', '시간표', 'tt'], ['progress', '이번 주', 'pg'], ['propose', '시간 제안', 'pr'], ['my', '마이', 'my'], ['board', '자료실', 'bd']]
+    : S.role === 'admin' ? [['home', '시간표', 'tt'], ['progress', '이번 주', 'pg'], ['admin', '관리', 'ad'], ['board', '자료실', 'bd']]
+    : [['home', '시간표', 'tt'], ['progress', '이번 주', 'pg'], ['books', '교재', 'bk'], ['login', '로그인', 'in']];
+  const due = S.role === 'member' && S.me && toBuy(S.me.profile);
+  $('#tab').innerHTML = tabs.map(([r, l, i]) => `<a href="${r === 'books' ? 'books.html' : '#' + r}" class="${r === route ? 'on' : ''}${r === 'my' && due ? ' due' : ''}" ${r === route ? 'aria-current="page"' : ''}><svg viewBox="0 0 26 26">${ICON[i]}</svg>${l}</a>`).join('');
 }
 
 /* ── timetable grid ── */
@@ -169,6 +283,7 @@ function drawHome() {
   const focusOn = !!$('#fseg [data-v="me"][aria-pressed="true"]');
   $('#view').innerHTML = `
     <div class="hero"><img src="assets/face-round.png" alt="최진영 소장 캐릭터"><div class="bubble">${isM ? `<b>${esc(S.me.profile.label)}</b> ${esc(S.me.profile.name)} 학생, 반가워요!` : '샘이 깊은 국어의 이번 주 시간표예요.'}</div></div>
+    ${isM ? buyNote(S.me.profile) : ''}
     <div class="notice t-w" style="margin-top:16px">✎ 수행평가 대비 글쓰기 — 국어 교과 수행평가만 준비해요. ${writeOpen ? '지금 신청할 수 있어요.' : esc(+tt.settings.writingOpen.slice(5, 7) + '월 ' + +tt.settings.writingOpen.slice(8, 10) + '일부터 신청 · 학기 중에만 운영')}</div>
     <h2 class="hd">시간표<span class="sp"></span></h2>
     ${isM ? '<div id="fseg" style="margin:0 0 12px"></div>' : ''}
@@ -314,6 +429,8 @@ async function vMy() {
       <h2 class="hd">계정</h2>
       <div class="g"><div class="r"><span class="l">교과서 출판사</span><span class="v">${esc(p.publisher || '미입력')}</span></div><button class="r" id="out"><span class="l" style="color:var(--red)">로그아웃</span></button></div>`;
     $$('[data-mo]').forEach(b => b.onclick = () => { month = S.month = shiftMonth(month, +b.dataset.mo); draw(); });
+    $$('[data-bt]').forEach(b => b.onclick = () => { const id = b.dataset.bt; bought.has(id) ? bought.del(id) : bought.add([id]); render(); chrome('my'); });
+    if (S.goBooks) { S.goBooks = false; const mb = $('#mybooks'); mb && mb.scrollIntoView({ block: 'start' }); }
     $('#out').onclick = async () => { try { await api('logout'); } catch (e) {} logoutLocal(); location.hash = '#home'; };
   };
   draw();
@@ -396,16 +513,12 @@ const memberOpts = sel => opt(S.adm.members.filter(m => m.status !== '탈퇴').m
 
 function aMembers(el) {
   const ms = S.adm.members;
-  el.innerHTML = `<div class="hd">회원 ${ms.length}명<span class="sp"></span><button class="btn sm sec" id="prom">일괄 진급</button><button class="btn sm" id="add">+ 회원 추가</button></div>
+  el.innerHTML = `<div class="hd">회원 ${ms.length}명<span class="sp"></span><small style="color:var(--mut);font-weight:500;font-size:13px">매년 1월 1일 자동 진급</small><button class="btn sm" id="add">+ 회원 추가</button></div>
   <div class="g scroll"><table class="lst"><thead><tr><th>이름</th><th>학교·학년</th><th>아이디</th><th>비밀번호</th><th>학부모 연락처</th><th>상태</th></tr></thead><tbody>
   ${ms.map((m, i) => `<tr data-i="${i}" style="cursor:pointer"><td><b>${esc(m.name)}</b>${m.memo ? `<br><small style="color:var(--mut)">${esc(m.memo.slice(0, 30))}</small>` : ''}</td><td>${esc(m.label)} <small style="color:var(--mut)">${esc(m.level)}</small></td><td>${esc(m.id)}</td><td class="num"><b>${esc(m.pin)}</b></td><td>${esc(m.phone)}</td><td>${esc(m.status || '재원')}</td></tr>`).join('') || '<tr><td colspan="6"><div class="empty">아직 회원이 없어요. ‘회원 추가’로 시작하세요.</div></td></tr>'}
-  </tbody></table></div><p class="foot">비밀번호(4자리)는 태블릿 등원 번호와 같아요. 비워 두고 저장하면 겹치지 않게 자동으로 만들어져요.</p>`;
+  </tbody></table></div><p class="foot">비밀번호(4자리)는 태블릿 등원 번호와 같아요. 비워 두고 저장하면 겹치지 않게 자동으로 만들어져요.<br>학년은 매년 1월 1일에 한 학년씩 올라가요. 초6·중3은 다음 학교급 1학년이 되면서 학교 이름이 비워지니, 새 학교를 넣어 주세요.</p>`;
   $('#add', el).onclick = () => memberForm();
   $('tbody', el).onclick = e => { const tr = e.target.closest('[data-i]'); if (tr) memberForm(ms[+tr.dataset.i]); };
-  $('#prom', el).onclick = async () => {
-    if (!await ask('모든 학생의 학년을 1씩 올릴까요?<br><small>초6·중3은 다음 학교급 1학년이 되고 ‘학교 확인 필요’ 메모가 붙어요.</small>', '일괄 진급')) return;
-    try { await api('promote'); toast('진급했어요. 학교가 바뀐 학생은 확인해 주세요'); reloadAdm(); } catch (x) { toast(x.message); }
-  };
 }
 function memberForm(m) {
   const isNew = !m; m = m || { level: '중', status: '재원' };
@@ -415,7 +528,7 @@ function memberForm(m) {
       <div class="r"><label for="f-name">이름</label><input id="f-name" value="${esc(m.name || '')}" placeholder="필수"></div>
       <div class="r"><label for="f-level">학교급</label><select id="f-level">${opt([['초', '초등'], ['중', '중등'], ['고', '고등']], m.level)}</select></div>
       <div class="r"><label for="f-school">학교</label><input id="f-school" list="schl" value="${esc(m.school || '')}" placeholder="예: 귀인중"><datalist id="schl">${schools.map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>
-      <div class="r"><label for="f-grade">학년</label><select id="f-grade">${opt([1, 2, 3, 4, 5, 6].map(n => [n, n + '학년']), m.grade || 1)}</select></div>
+      <div class="r"><label for="f-grade">학년</label><select id="f-grade">${opt([...[1, 2, 3, 4, 5, 6].map(n => [n, n + '학년']), ['졸업', '졸업']], m.grade || 1)}</select></div>
     </div>
     <p class="cap">로그인</p><div class="g">
       <div class="r"><label for="f-id">아이디</label><input id="f-id" value="${esc(m.id || '')}" autocapitalize="none" placeholder="예: gwin2kim"></div>
@@ -611,8 +724,9 @@ async function route() {
   if (my !== SEQ) return;
   chrome(r);
   window.scrollTo(0, 0);
-  ({ home: vHome, login: vLogin, propose: vPropose, my: vMy, board: vBoard, admin: () => vAdmin(sub) }[r] || vHome)();
+  ({ home: vHome, progress: vProgress, login: vLogin, propose: vPropose, my: vMy, board: vBoard, admin: () => vAdmin(sub) }[r] || vHome)();
 }
+document.addEventListener('click', e => { if (e.target.closest('[data-goto-books]')) S.goBooks = true; });
 addEventListener('hashchange', route);
 route();
 })();
