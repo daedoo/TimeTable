@@ -3,6 +3,7 @@
 const CFG = window.SAEM || { api: '' };
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const linkify = s => esc(s).replace(/(\bhttps?:\/\/[^\s<]+[^\s<.,;:!?)\]'"]|\bwww\.[^\s<]+[^\s<.,;:!?)\]'"])/g, u => `<a href="${/^www\./.test(u) ? 'https://' + u : u}" target="_blank" rel="noopener" style="text-decoration:underline;word-break:break-all">${u}</a>`);
 const won = n => Math.round(n).toLocaleString('ko-KR') + '원';
 const TY = { n: '내신', e: 'EBS 선행', w: '수행평가 글쓰기', ne: '내신+EBS' };
 const DAYS = ['월', '화', '수', '목', '금', '토', '일'];
@@ -11,6 +12,37 @@ const hm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 6
 const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} } };
 let SEQ = 0;
 const S = { token: store.get('saem_t'), role: store.get('saem_r'), me: null, tt: null, adm: null, admTab: 'members' };
+
+
+/* ── 내 교재 (curriculum.js) ── */
+const CUR = window.SAEM_CUR;
+function gradeKey(p) {
+  let L = p.level, g = +p.grade;
+  if (!L || !g) { const m = String(p.label || '').match(/(초|중|고)[^\d]*(\d)/); if (m) { L = L || m[1]; g = g || +m[2]; } }
+  return L && g ? L + g : '';
+}
+const nextKey = k => ({ 초4: '초5', 초5: '초6', 초6: '중1', 중1: '중2', 중2: '중3', 중3: '고1', 고1: '고2', 고2: '고3' })[k];
+const QN = ['①', '②', '③', '④'], QM = ['3~5월', '6~8월', '9~11월', '12~2월'];
+function myBooks(p) {
+  if (!CUR) return '';
+  const k = gradeKey(p), Y = CUR.PLAN[k], BK = Object.fromEntries(CUR.B.map(b => [b.id, b]));
+  const tab = { 초: 'e', 중: 'm', 고: 'h' }[k[0]] || 'e';
+  const head = `<h2 class="hd">내 교재<span class="sp"></span><a class="btn sm sec" href="books.html#grade-${tab}">전체 커리큘럼</a></h2>`;
+  if (!Y) return head + `<div class="g"><div class="empty">${k ? esc(k) + ' 커리큘럼은 준비 중이에요.' : '학년 정보가 없어요. 선생님께 알려 주세요.'}</div></div>`;
+  const mo = new Date().getMonth() + 1, q = mo >= 3 && mo <= 5 ? 0 : mo <= 8 && mo >= 6 ? 1 : mo >= 9 && mo <= 11 ? 2 : 3;
+  const qi = w => QN.indexOf(String(w).trim()[0]);
+  const row = (b, w, rg, tag) => {
+    const url = b.u ? CUR.Y24 + b.u : '', inner = `<span class="l"><b>${esc(w)} ${esc(b.n)}</b><small>${esc(rg || b.d)}${b.st && !b.u ? ' · ' + esc(b.st) : ''}</small></span>${tag || ''}<span class="v" style="color:var(--tint)">${url ? '구매 ›' : ''}</span>`;
+    return url ? `<a class="r" href="${url}" target="_blank" rel="noopener">${inner}</a>` : `<div class="r">${inner}</div>`;
+  };
+  const NOW = '<span class="pill ok">지금</span>', NEXT = '<span class="pill hold">다음에 준비</span>';
+  let nextShown = false;
+  const rows = Y.map(([id, w, rg]) => { const i = qi(w); let tag = ''; if (i === q) tag = NOW; else if (i === q + 1 && !nextShown) { tag = NEXT; nextShown = true; } return row(BK[id], w, rg, tag); }).join('');
+  let pre = '';
+  const nk = nextKey(k);
+  if (q === 3 && nk && CUR.PLAN[nk]) pre = `<p class="cap">예비 ${esc(nk)} · 3월부터</p><div class="g">${CUR.PLAN[nk].filter(r => qi(r[1]) === 0).map(([id, w, rg]) => row(BK[id], w, rg, NEXT)).join('')}</div>`;
+  return head + `<p class="cap">${esc(k)} · 3개월에 한 권 (지금은 ${QM[q]})</p><div class="g">${rows}</div>${pre}<p class="foot">‘구매’를 누르면 예스24 상품 페이지가 열려요. 교재는 3개월마다 ①→④ 순서로 진행해요.</p>`;
+}
 
 /* ── API ── */
 async function api(action, data = {}) {
@@ -271,6 +303,7 @@ async function vMy() {
     $('#view').innerHTML = `
       <div class="hero"><div style="width:64px;height:64px;border-radius:50%;background:var(--nF);color:var(--nI);display:grid;place-items:center;font-size:24px;font-weight:800;flex:none">${esc(p.name.slice(-2))}</div>
       <div><div style="font-size:22px;font-weight:800">${esc(p.name)}</div><div class="sub" style="margin:0">${esc(p.label)} · ${esc(p.id)}</div></div></div>
+      ${myBooks(p)}
       <h2 class="hd">예상 수강료<span class="sp"></span><button class="btn sm sec" data-mo="-1" aria-label="이전 달">‹</button><span style="font-size:16px;font-variant-numeric:tabular-nums">${month.replace('-', '. ')}</span><button class="btn sm sec" data-mo="1" aria-label="다음 달">›</button></h2>
       <div class="g"><div class="r"><span class="l"><span class="big">${E.total.toLocaleString('ko-KR')}<small> 원</small></span><small style="margin-top:4px">출석 ${E.hours}시간 × 시간당 ${won(E.rate)}${E.lines.some(l => l.type === 'w' && l.amount) ? ` (글쓰기는 재료비 ${won(E.material)} 추가)` : ''}</small></span></div></div>
       <p class="foot">예상 금액이에요. 실제 청구는 선생님이 확인한 뒤 다음 달 초에 안내드려요. 수업에 늦거나 일찍 가도 수업 시간 전체로 계산해요.</p>
@@ -286,19 +319,48 @@ async function vMy() {
   draw();
 }
 
+
+function postForm(p, done) {
+  const isNew = !p;
+  const s = sheet(isNew ? '자료 올리기' : '자료 수정', `<div class="g"><div class="r"><label for="b-t">제목</label><input id="b-t" value="${esc(p ? p.title : '')}" placeholder="예: 귀인중 2학년 1학기 중간 기출"></div><div class="r col"><label for="b-b">내용</label><textarea id="b-b" placeholder="링크를 붙여 넣으면 누를 수 있는 링크로 보여요.">${esc(p ? p.body || '' : '')}</textarea></div></div>
+    ${p && p.files.length ? `<p class="cap">첨부 · 지울 파일을 고르세요</p><div class="g">${p.files.map(f => `<label class="r" style="cursor:pointer"><span class="l">${esc(f.name)}</span><input type="checkbox" class="rmf" value="${esc(f.fid)}" style="width:auto;flex:none"></label>`).join('')}</div>` : ''}
+    <div class="g" style="margin-top:12px"><div class="r col"><label for="b-f">${isNew ? '첨부' : '첨부 추가'} (최대 10개, 각 20MB)</label><input id="b-f" type="file" multiple style="text-align:left"></div></div>`,
+    { saveText: isNew ? '올리기' : '저장', save: async v => {
+      const fs = [...$('#b-f', v).files];
+      if (fs.some(f => f.size > 20 * 1024 * 1024)) throw new Error('20MB가 넘는 파일이 있어요.');
+      const files = await Promise.all(fs.map(f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res({ name: f.name, mime: f.type || 'application/octet-stream', data: String(r.result).split(',')[1] }); r.onerror = rej; r.readAsDataURL(f); })));
+      if (isNew) { await api('postSave', { title: $('#b-t', v).value, body: $('#b-b', v).value, files }); toast('올렸어요'); }
+      else {
+        try { await api('postUpdate', { pid: p.pid, title: $('#b-t', v).value, body: $('#b-b', v).value, files, remove: $$('.rmf:checked', v).map(i => i.value) }); }
+        catch (e) { if (/알 수 없는 요청/.test(e.message)) throw new Error('수정하려면 서버(Apps Script)에 postUpdate를 추가해야 해요.'); throw e; }
+        toast('고쳤어요');
+      }
+      done && done();
+    } });
+  return s;
+}
+async function postDel(p, done) {
+  if (!await ask('이 글과 첨부 파일을 지울까요?', '삭제', true)) return false;
+  try { await api('postDelete', { pid: p.pid }); toast('지웠어요'); done && done(); return true; } catch (x) { toast(x.message); return false; }
+}
+
 async function vBoard() {
   if (!S.role) { location.hash = '#login'; return; }
   loading();
   const my = SEQ;
   let posts; try { posts = (await api('board')).posts; } catch (e) { return fail(e); }
   if (my !== SEQ) return;
-  $('#view').innerHTML = `<h1 class="lt">자료실</h1><p class="sub">시험지와 학습지를 내려받을 수 있어요.</p>
+  const adm = S.role === 'admin';
+  $('#view').innerHTML = `<h1 class="lt">자료실</h1><p class="sub">시험지와 학습지를 내려받을 수 있어요.</p>${adm ? '<div style="display:flex;justify-content:flex-end;margin-top:8px"><button class="btn sm" id="padd">+ 글쓰기</button></div>' : ''}
     <div class="g" style="margin-top:14px">${posts.length ? posts.map((p, i) => `<button class="r" data-i="${i}"><span class="l"><b>${esc(p.title)}</b><small>${esc(p.created.slice(0, 10))}${p.files.length ? ' · 첨부 ' + p.files.length : ''}</small></span><span class="chev"></span></button>`).join('') : '<div class="empty">아직 올라온 자료가 없어요.</div>'}</div>`;
   $('#view').onclick = e => {
+    if (e.target.closest('#padd')) { postForm(null, vBoard); return; }
     const b = e.target.closest('[data-i]'); if (!b) return;
     const p = posts[+b.dataset.i];
-    const s = sheet(p.title, `<div class="g"><div class="post">${esc(p.body || '')}</div></div>${p.files.length ? `<p class="cap">첨부</p><div class="g">${p.files.map(f => `<button class="r" data-f="${esc(f.fid)}" data-n="${esc(f.name)}"><span class="l">${esc(f.name)}<small>${(f.size / 1024 / 1024).toFixed(1)}MB</small></span><span class="v" style="color:var(--tint)">받기</span></button>`).join('')}</div>` : ''}`);
+    const s = sheet(p.title, `<div class="g"><div class="post">${linkify(p.body || '')}</div></div>${p.files.length ? `<p class="cap">첨부</p><div class="g">${p.files.map(f => `<button class="r" data-f="${esc(f.fid)}" data-n="${esc(f.name)}"><span class="l">${esc(f.name)}<small>${(f.size / 1024 / 1024).toFixed(1)}MB</small></span><span class="v" style="color:var(--tint)">받기</span></button>`).join('')}</div>` : ''}${adm ? '<div style="display:flex;gap:8px;margin-top:18px"><button class="btn sec" data-pe>수정</button><button class="btn danger" data-pd>삭제</button></div>' : ''}`);
     s.el.addEventListener('click', async e2 => {
+      if (e2.target.closest('[data-pe]')) { s.close(); postForm(p, vBoard); return; }
+      if (e2.target.closest('[data-pd]')) { if (await postDel(p)) { s.close(); vBoard(); } return; }
       const f = e2.target.closest('[data-f]'); if (!f) return;
       f.querySelector('.v').textContent = '받는 중…';
       try { await download(f.dataset.f); f.querySelector('.v').textContent = '받기'; } catch (x) { toast(x.message); f.querySelector('.v').textContent = '받기'; }
@@ -497,16 +559,13 @@ async function aBoard(el) {
   el.innerHTML = '<div class="spin"></div>';
   let posts; try { posts = (await api('board')).posts; } catch (e) { el.innerHTML = `<div class="g"><div class="empty">${esc(e.message)}</div></div>`; return; }
   el.innerHTML = `<div class="hd">자료실<span class="sp"></span><button class="btn sm" id="add">+ 글쓰기</button></div>
-    <div class="g">${posts.map(p => `<div class="r"><span class="l"><b>${esc(p.title)}</b><small>${esc(p.created)} · 첨부 ${p.files.length}</small></span><button class="btn sm danger" data-x="${esc(p.pid)}">삭제</button></div>`).join('') || '<div class="empty">글이 없어요.</div>'}</div>
+    <div class="g">${posts.map(p => `<div class="r"><span class="l"><b>${esc(p.title)}</b><small>${esc(p.created)} · 첨부 ${p.files.length}</small></span><button class="btn sm sec" data-e="${esc(p.pid)}">수정</button><button class="btn sm danger" data-x="${esc(p.pid)}">삭제</button></div>`).join('') || '<div class="empty">글이 없어요.</div>'}</div>
     <p class="foot">로그인한 회원 모두가 볼 수 있어요. 첨부 파일은 선생님 구글 드라이브의 ‘샘이 깊은 국어 — 게시판 첨부’ 폴더에 저장돼요.</p>`;
-  $('#add', el).onclick = () => sheet('자료 올리기', `<div class="g"><div class="r"><label for="b-t">제목</label><input id="b-t" placeholder="예: 귀인중 2학년 1학기 중간 기출"></div><div class="r col"><label for="b-b">내용</label><textarea id="b-b"></textarea></div><div class="r col"><label for="b-f">첨부 (최대 10개, 각 20MB)</label><input id="b-f" type="file" multiple style="text-align:left"></div></div>`,
-    { saveText: '올리기', save: async v => {
-      const fs = [...$('#b-f', v).files];
-      if (fs.some(f => f.size > 20 * 1024 * 1024)) throw new Error('20MB가 넘는 파일이 있어요.');
-      const files = await Promise.all(fs.map(f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res({ name: f.name, mime: f.type || 'application/octet-stream', data: String(r.result).split(',')[1] }); r.onerror = rej; r.readAsDataURL(f); })));
-      await api('postSave', { title: $('#b-t', v).value, body: $('#b-b', v).value, files }); toast('올렸어요'); aBoard(el);
-    } });
-  el.onclick = async e => { const b = e.target.closest('[data-x]'); if (!b) return; if (!await ask('이 글과 첨부 파일을 지울까요?', '삭제', true)) return; try { await api('postDelete', { pid: b.dataset.x }); aBoard(el); } catch (x) { toast(x.message); } };
+  $('#add', el).onclick = () => postForm(null, () => aBoard(el));
+  el.onclick = async e => {
+    const ed = e.target.closest('[data-e]'); if (ed) { postForm(posts.find(p => p.pid == ed.dataset.e), () => aBoard(el)); return; }
+    const b = e.target.closest('[data-x]'); if (!b) return; await postDel(posts.find(p => p.pid == b.dataset.x) || { pid: b.dataset.x }, () => aBoard(el));
+  };
 }
 
 function aSettings(el) {
