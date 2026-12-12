@@ -11,7 +11,7 @@ const min = t => { const [h, m] = String(t).split(':').map(Number); return h * 6
 const hm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
 const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} } };
 let SEQ = 0;
-const S = { token: store.get('saem_t'), role: store.get('saem_r'), me: null, tt: null, adm: null, admTab: 'prep' };
+const S = { token: store.get('saem_t'), role: store.get('saem_r'), as: store.get('saem_as'), me: null, tt: null, adm: null, admTab: 'prep' };
 
 
 /* ── 내 교재 (curriculum.js) ──
@@ -27,6 +27,14 @@ const QN = ['①', '②', '③', '④'];
 const qi = w => QN.indexOf(String(w).trim()[0]);
 const bought = { get: () => { try { return JSON.parse(store.get('saem_bought') || '[]'); } catch (e) { return []; } }, has: id => bought.get().includes(id),
   add: ids => store.set('saem_bought', JSON.stringify([...new Set([...bought.get(), ...ids])])), del: id => store.set('saem_bought', JSON.stringify(bought.get().filter(x => x !== id))) };
+/* 학년별 구간(①②③④)의 [시작월, 끝월]. 기본은 12달을 똑같이 나누고, 행의 5번째 값이 있으면 그걸 씀 */
+function termMonths(rows) {
+  const n = Math.max(...rows.map(r => qi(r[1]))) + 1, span = 12 / n;
+  const T = Array.from({ length: n }, (_, i) => [i * span + 1, (i + 1) * span]);
+  rows.forEach(r => { if (r[4]) T[qi(r[1])] = r[4]; });
+  return T;
+}
+const tmLabel = t => t[0] === t[1] ? `${t[0]}월` : `${t[0]}~${t[1]}월`;
 function bookPlan(p) {
   if (!CUR || !p) return null;
   const k0 = gradeKey(p), mo = new Date().getMonth() + 1;
@@ -34,13 +42,13 @@ function bookPlan(p) {
   const k = k0, Y = CUR.PLAN[k];
   if (!Y) return { k, none: true };
   const BK = Object.fromEntries(CUR.B.map(b => [b.id, b]));
-  const n = Math.max(...Y.map(r => qi(r[1]))) + 1, span = 12 / n, q = Math.floor((mo - 1) / span);
-  const range = i => `${i * span + 1}~${(i + 1) * span}월`;
+  const TM = termMonths(Y), n = TM.length, span = 12 / n, q = Math.max(0, TM.findIndex(t => mo >= t[0] && mo <= t[1]));
+  const range = i => tmLabel(TM[i]);
   const rows = Y.map(([id, w, rg]) => ({ b: BK[id], w, rg, i: qi(w) }));
   const nk = nextKey(k), NY = nk && CUR.PLAN[nk];
   const cur = rows.filter(r => r.i === q);
   const next = q + 1 < n ? rows.filter(r => r.i === q + 1) : NY ? NY.filter(r => qi(r[1]) === 0).map(([id, w, rg]) => ({ b: BK[id], w, rg, i: 0, nk })) : [];
-  const lastMonth = (mo - 1) % span === span - 1;        // 다음 책을 준비할 때
+  const lastMonth = mo === TM[q][1];                     // 다음 책을 준비할 때
   return { k, pre, n, span, q, range, rows, cur, next, nk, NY, BK, lastMonth };
 }
 /* 지금 사야 할 책: 이번 구간 책 + (구간 마지막 달이면) 다음 구간 책 — 산 책은 빼고 */
@@ -96,28 +104,34 @@ function unitsOf(b, parts) {
 }
 function weeksOf(Y) { const d = new Date(Y, 0, 1), out = []; while (d.getDay() !== 1) d.setDate(d.getDate() + 1); while (d.getFullYear() === Y) { out.push(new Date(d)); d.setDate(d.getDate() + 7); } return out; }
 const DEF_REST = { 2027: ['2027-02-08', '2027-08-02', '2027-09-13', '2027-12-27'] };
+/* 중·고 학교 시험 대비 주간(대표값): 시험 주 포함 3주씩, 1년 12주. 이 주는 4시간 중 2시간이 내신이라 EBS 진도를 절반만 */
+const DEF_EXAM = { 2027: ['2027-04-12', '2027-04-19', '2027-04-26', '2027-06-21', '2027-06-28', '2027-07-05', '2027-10-11', '2027-10-18', '2027-10-25', '2027-11-22', '2027-11-29', '2027-12-06'] };
+const EXAM_NAME = d => { const m = +d.slice(5, 7); return m <= 5 ? '1학기 중간' : m <= 7 ? '1학기 기말' : m <= 10 ? '2학기 중간' : '2학기 기말'; };
 const REST_NAME = { '2027-02-08': '설 연휴', '2027-09-13': '추석 연휴' };
-function planCfg(Y) { const p = S.tt && S.tt.plans && S.tt.plans[Y]; return { rest: p ? p.rest || [] : (DEF_REST[Y] || []).slice(), ov: p ? p.ov || {} : {} }; }
+function planCfg(Y) { const p = S.tt && S.tt.plans && S.tt.plans[Y]; return { rest: p ? p.rest || [] : (DEF_REST[Y] || []).slice(), ov: p ? p.ov || {} : {}, exam: p && p.exam ? p.exam : (DEF_EXAM[Y] || []).slice() }; }
 const restName = (d, Y) => REST_NAME[d] || (+d.slice(5, 7) >= 6 && +d.slice(5, 7) <= 8 ? '여름 휴가' : +d.slice(5, 7) <= 2 || +d.slice(5, 7) === 12 ? '겨울 휴가' : '휴가');
 function yearPlan(Y, cfg) {
   if (!CUR) return null;
   cfg = cfg || planCfg(Y);
-  const rest = new Set(cfg.rest);
+  const rest = new Set(cfg.rest), exam = new Set(cfg.exam || []);
   const BK = Object.fromEntries(CUR.B.map(b => [b.id, b])), W = weeksOf(Y), plan = {};
   Object.entries(CUR.PLAN).forEach(([k, rows]) => {
-    const n = Math.max(...rows.map(r => qi(r[1]))) + 1, span = 12 / n;
-    const terms = Array.from({ length: n }, (_, i) => W.map((d, w) => ({ d, w })).filter(x => Math.floor(x.d.getMonth() / span) === i && !rest.has(ds(x.d))));
+    const TM = termMonths(rows), n = TM.length, sec = /^[중고]/.test(k);
+    const terms = TM.map(([a, z]) => W.map((d, w) => ({ d, w, ex: sec && exam.has(ds(d)) })).filter(x => x.d.getMonth() + 1 >= a && x.d.getMonth() + 1 <= z && !rest.has(ds(x.d))));
     plan[k] = W.map((d, w) => rest.has(ds(d)) ? { rest: restName(ds(d), Y) } : null);
     terms.forEach((tw, i) => {
       const rs = rows.filter(r => qi(r[1]) === i); if (!rs.length) return;
       const [id, w, rg, parts] = rs[0], b = BK[id], U = unitsOf(b, parts), extra = rs.slice(1).map(r => BK[r[0]]);
-      const teach = Math.max(1, tw.length - 1);
-      tw.forEach(({ w: wi }, j) => {
+      /* 마지막 주는 복습. 시험 대비 주는 무게 0.5 → 그 주는 진도 절반, 남은 건 다른 주에 고르게 */
+      const wt = tw.map((x, j) => j === tw.length - 1 && tw.length > 1 ? 0 : x.ex ? .5 : 1), tot = wt.reduce((a, v) => a + v, 0) || 1;
+      let cum = 0;
+      tw.forEach(({ w: wi, ex }, j) => {
         let units, review = j === tw.length - 1 && tw.length > 1;
+        const a = Math.round(cum / tot * U.length); cum += wt[j]; const z = Math.round(cum / tot * U.length);
         if (!U.length) units = [];
         else if (review) units = [];
-        else { const a = Math.floor(j * U.length / teach), z = Math.floor((j + 1) * U.length / teach); units = U.slice(a, z); if (!units.length) units = [{ t: U[Math.min(a, U.length - 1)].t + ' (이어서 · 연습)', p: '' }]; }
-        plan[k][wi] = { b, w, rg, extra, units, review, j: j + 1, of: tw.length, months: `${i * span + 1}~${(i + 1) * span}월`, nextUnits: null };
+        else { units = U.slice(a, z); if (!units.length) units = [{ t: U[Math.min(a, U.length - 1)].t + ' (이어서 · 연습)', p: '' }]; }
+        plan[k][wi] = { b, w, rg, extra, units, review, exam: ex ? EXAM_NAME(ds(W[wi])) : '', j: j + 1, of: tw.length, months: tmLabel(TM[i]), nextUnits: null };
       });
     });
     Object.entries((cfg.ov || {})[k] || {}).forEach(([w, v]) => { if (plan[k][+w]) plan[k][+w].ov = v; });
@@ -162,21 +176,24 @@ async function vProgress() {
   const P = yearPlan(PY), W = P.W, now = new Date();
   let wi = S.pw != null ? S.pw : (() => { if (now < W[0]) return 0; let i = W.findIndex((d, j) => now >= d && (!W[j + 1] || now < W[j + 1])); return i < 0 ? W.length - 1 : i; })();
   let so = S.pso || 0;                                   // 특강: 이번 주로부터 몇 주
-  const mine = S.role === 'member' && S.me ? (() => { const k = gradeKey(S.me.profile); return now.getFullYear() < PY ? nextKey(k) || k : k; })() : '';
+  const kOf = p => { const k = gradeKey(p); return now.getFullYear() < PY ? nextKey(k) || k : k; };
+  const MK = {};                                          // 학년 칸 → 우리 아이 이름들 (형제면 여러 칸)
+  if (S.role === 'member' && S.me) (fam().length ? fam() : [S.me.profile]).forEach(p => { const k = kOf(p); (MK[k] = MK[k] || []).push(p.name); });
+  const mine = Object.keys(MK).find(k => P.plan[k]) || '';
   const myName = S.role === 'member' && S.me ? S.me.profile.name : '';
   let lv = S.pl || '전체', mode = S.pmode || 'e';
   const keys = Object.keys(CUR.PLAN), col = { 초: 'var(--amber)', 중: 'var(--green)', 고: 'var(--tint)' };
-  const ribbon = () => `<div class="mine-rb">★ 우리 아이${myName ? ' · ' + esc(myName) : ''}</div>`;
+  const ribbon = names => { const n = names && names.length ? names.join(' · ') : myName; return `<div class="mine-rb">★ 우리 아이${n ? ' · ' + esc(n) : ''}</div>`; };
   const card = k => {
-    const x = P.plan[k][wi], me = k === mine;
+    const x = P.plan[k][wi], me = !!MK[k];
     if (!x) return '';
-    if (x.rest) return `<div class="g pc rest${me ? ' mine' : ''}" style="--lc:${col[k[0]]}">${me ? ribbon() : ''}<div class="pch"><span class="l"><span class="pgk">${esc(k)}</span><b>쉬는 주 · ${esc(x.rest)}</b><small>이번 주는 수업이 없어요</small></span></div></div>`;
+    if (x.rest) return `<div class="g pc rest${me ? ' mine' : ''}" style="--lc:${col[k[0]]}">${me ? ribbon(MK[k]) : ''}<div class="pch"><span class="l"><span class="pgk">${esc(k)}</span><b>쉬는 주 · ${esc(x.rest)}</b><small>이번 주는 수업이 없어요</small></span></div></div>`;
     const bar = Math.round(x.j / x.of * 100);
     const body = x.review ? '<li>복습 · 단원 평가</li>' : x.units.length ? x.units.map(u => `<li>${esc(u.t)}</li>`).join('') : `<li style="color:var(--mut)">${esc(x.b.st || '교재 출간 후')} — 출간되면 주차별 진도를 올려요.</li>`;
-    return `<div class="g pc${me ? ' mine' : ''}" style="--lc:${col[k[0]]}">${me ? ribbon() : ''}
+    return `<div class="g pc${me ? ' mine' : ''}" style="--lc:${col[k[0]]}">${me ? ribbon(MK[k]) : ''}
       <div class="pch">${covImg(x.b)}<span class="l"><span class="pgk">${esc(k)}</span><b>${esc(x.w)} ${esc(x.b.n)}</b><small>${esc(x.months)} · ${x.j}/${x.of}주${x.extra.length ? ' · ' + esc(x.extra.map(e => e.sn).join(', ')) + ' 함께' : ''}</small></span></div>
       <div class="pbar"><i style="width:${bar}%"></i></div>
-      ${x.ov ? `<p class="pov">📌 ${esc(x.ov)}</p>` : ''}<ul class="pu">${body}</ul>
+      ${x.exam ? `<p class="pov exb">📝 ${esc(x.exam)} 대비 주간 · 4시간 중 2시간은 학교별 내신, EBS는 절반만</p>` : ''}${x.ov ? `<p class="pov">📌 ${esc(x.ov)}</p>` : ''}<ul class="pu">${body}</ul>
       ${x.next ? `<p class="pn">다음 주 · ${x.nextB ? '<b>' + esc(x.nextB.sn) + '</b> 시작 · ' : ''}${esc(x.next.slice(0, 3).map(u => u.t).join(', '))}${x.next.length > 3 ? ' 외' : ''}</p>` : ''}
     </div>`;
   };
@@ -193,7 +210,7 @@ async function vProgress() {
     else if (a > last.d) body = `<li style="color:var(--mut)">${fmtD(last.d)}에 마쳤어요 · 모두 ${g.total}회</li>`;
     else body = '<li style="color:var(--mut)">이번 주에는 수업이 없어요.</li>';
     const nx = g.ss.find(s => s.d > z);
-    return `<div class="g pc${g.mine ? ' mine' : ''}" style="--lc:var(--red)">${g.mine ? ribbon() : ''}
+    return `<div class="g pc${g.mine ? ' mine' : ''}" style="--lc:var(--red)">${g.mine ? ribbon([...new Set(g.cs.flatMap(c => c.kids || []))]) : ''}
       <div class="pch">${g.b ? covImg(g.b) : ''}<span class="l"><span class="pgk">${esc(g.sp ? g.sp.n : g.period ? '기간 특강' : '비문학 특강')}</span><b>${esc(g.title)}</b><small>${g.b ? esc(g.b.n) + ' · ' : ''}${esc(when)}${g.period && g.cs[0].to ? ' · ~' + esc(g.cs[0].to.slice(5).replace('-', '/')) : ''}</small></span></div>
       <div class="pbar"><i style="width:${bar}%"></i></div><p class="pn" style="margin:-4px 0 8px">${done}/${g.total}회차</p>
       <ul class="pu">${body}</ul>
@@ -206,12 +223,12 @@ async function vProgress() {
     if (mode === 'e') {
       const d = W[wi], e = new Date(d); e.setDate(e.getDate() + 6);
       const ks = keys.filter(k => lv === '전체' || k[0] === lv);
-      const mineCard = mine && P.plan[mine] ? card(mine) : '';
+      const mks = Object.keys(MK).filter(k => P.plan[k]), mineCard = mks.map(card).join('');
       nav = `${now < W[0] ? `<div class="notice" style="margin-top:12px">${PY}년 수업은 ${fmtD(W[0])}(월)에 시작해요. 첫 주 진도를 미리 보여드려요.</div>` : ''}
       <div class="wk"><button class="btn sm sec" data-w="-1" aria-label="이전 주" ${wi ? '' : 'disabled'}>‹</button><span><b>${wi + 1}주차</b><small>${fmtD(d)}(월) ~ ${fmtD(e)}(일)</small></span><button class="btn sm sec" data-w="1" aria-label="다음 주" ${wi < W.length - 1 ? '' : 'disabled'}>›</button></div>`;
-      body = `${mineCard ? `<div class="pcs one">${mineCard}</div>` : ''}
+      body = `${mineCard ? `<div class="pcs${mks.length > 1 ? '' : ' one'}">${mineCard}</div>` : ''}
       <div class="chips" id="pchips" style="margin-top:${mineCard ? 18 : 0}px">${['전체', '초', '중', '고'].map(v => `<button class="chip" data-l="${v}" aria-pressed="${lv === v}">${v === '전체' ? '전체' : v + '등'}</button>`).join('')}</div>
-      <div class="pcs">${ks.filter(k => k !== mine).map(card).join('')}</div>
+      <div class="pcs">${ks.filter(k => !MK[k]).map(card).join('')}</div>
       <p class="foot">학교 시험 기간 6주 동안은 4시간 중 2시간을 학교별 내신으로 진행해요. 진도는 그만큼 조정될 수 있어요. 각 구간 마지막 주는 복습과 단원 평가예요.</p>`;
     } else if (mode === 's') {
       const a = mon(now); a.setDate(a.getDate() + so * 7); const z = new Date(a); z.setDate(z.getDate() + 6); z.setHours(23, 59);
@@ -258,29 +275,32 @@ async function vPlan() {
       if (x && !x.rest && x.b !== lastB) { lastB = x.b; h += `<p class="cap" style="margin-top:18px">${esc(x.w)} ${esc(x.months)} · ${esc(x.b.n)}</p>`; }
       const cur = now >= d && now <= e;
       const txt = !x ? '<small>—</small>' : x.rest ? `<b style="color:var(--red)">쉬는 주</b> <small>${esc(x.rest)}</small>` : x.review ? '복습 · 단원 평가' : x.units.length ? esc(x.units.map(u => u.t).join(', ')) : `<small>${esc(x.b.st || '')} — 출간 후 진도</small>`;
-      h += `<div class="plr${x && x.rest ? ' rest' : ''}${cur ? ' now' : ''}"><span class="plw"><b>${i + 1}주</b><small>${d.getMonth() + 1}/${d.getDate()}~${e.getMonth() + 1}/${e.getDate()}</small></span>
-        <span class="plt">${txt}${x && x.ov ? `<span class="pov">📌 ${esc(x.ov)}</span>` : ''}</span>
-        ${adm ? `<span class="pla"><button class="btn sm ${x && x.rest ? '' : 'sec'}" data-rest="${ds(d)}">${x && x.rest ? '수업' : '쉼'}</button>${x && !x.rest ? `<button class="btn sm sec" data-ov="${i}">메모</button>` : ''}</span>` : ''}</div>`;
+      h += `<div class="plr${x && x.rest ? ' rest' : ''}${cur ? ' now' : ''}${x && x.exam ? ' ex' : ''}"><span class="plw"><b>${i + 1}주</b><small>${d.getMonth() + 1}/${d.getDate()}~${e.getMonth() + 1}/${e.getDate()}</small></span>
+        <span class="plt">${x && x.exam ? `<span class="exb" title="${esc(x.exam)} 대비 · 진도 절반">📝 ${esc(x.exam.replace('학기 ', '·'))} · 절반</span>` : ''}${txt}${x && x.ov ? `<span class="pov">📌 ${esc(x.ov)}</span>` : ''}</span>
+        ${adm ? `<span class="pla"><button class="btn sm ${x && x.rest ? '' : 'sec'}" data-rest="${ds(d)}">${x && x.rest ? '수업' : '쉼'}</button>${/^[중고]/.test(k) && x && !x.rest ? `<button class="btn sm ${x.exam ? '' : 'sec'}" data-exam="${ds(d)}">${x.exam ? '시험 ✓' : '시험'}</button>` : ''}${x && !x.rest ? `<button class="btn sm sec" data-ov="${i}">메모</button>` : ''}</span>` : ''}</div>`;
     });
+    const exTxt = (cfg.exam || []).length;
     const restTxt = cfg.rest.slice().sort().map(r => `${+r.slice(5, 7)}/${+r.slice(8)} ${restName(r, Y)}`).join(' · ') || '없음';
     $('#view').innerHTML = `<h1 class="lt">${Y} 연간 계획표</h1><p class="sub">${adm ? '쉬는 주와 주차 메모를 바꾸면 진도가 다시 나뉘어요. 모든 반에 똑같이 적용돼요.' : '1년 동안 어떤 교재를 어떤 순서로 배우는지 볼 수 있어요.'}</p>
       <div class="notice" style="margin-top:10px">쉬는 주 ${cfg.rest.length}주 · ${esc(restTxt)}</div>
+      <div class="notice exn" style="margin-top:8px">📝 중·고 시험 대비 ${exTxt}주 — 이 주는 4시간 중 2시간이 학교별 내신이라 EBS 진도를 절반만 나가고, 나머지 주에 나눠 담았어요.${adm ? ' 주마다 ‘시험’ 버튼으로 바꿀 수 있어요.' : ''}</div>
       ${adm ? `<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn sm sec" id="pl-reset">기본값으로</button><button class="btn sm" id="pl-save" ${dirty ? '' : 'disabled'}>저장</button></div>` : ''}
       <div class="chips" id="pk" style="margin-top:12px">${keys.map(v => `<button class="chip" data-k="${v}" aria-pressed="${v === k}">${v}${v === mineK ? ' ★' : ''}</button>`).join('')}</div>
       <div class="g plan">${h}</div>
-      <p class="foot">학교 시험 기간 6주는 2시간 내신으로 진행해요. 대체공휴일에는 정상 수업해요.</p>`;
+      <p class="foot">시험 대비 주간은 대표 날짜예요(학교마다 1~2주 다를 수 있어요). 대체공휴일에는 정상 수업해요.</p>`;
     $$('#pk [data-k]').forEach(b => b.onclick = () => { k = S.planK = b.dataset.k; draw(); });
     if (!adm) return;
+    $$('[data-exam]').forEach(b => b.onclick = () => { const r = b.dataset.exam, L = cfg.exam || []; cfg.exam = L.includes(r) ? L.filter(x => x !== r) : [...L, r]; dirty = true; draw(); });
     $$('[data-rest]').forEach(b => b.onclick = () => { const r = b.dataset.rest; cfg.rest = cfg.rest.includes(r) ? cfg.rest.filter(x => x !== r) : [...cfg.rest, r]; dirty = true; draw(); });
     $$('[data-ov]').forEach(b => b.onclick = () => {
       const w = b.dataset.ov, cur = ((cfg.ov || {})[k] || {})[w] || '';
       sheet(`${k} · ${+w + 1}주 메모`, `<div class="g"><div class="r col"><label for="ov-t">이 주에 보여줄 메모</label><textarea id="ov-t" placeholder="예: 모의고사 대비 · 진도 대신 기출 풀이">${esc(cur)}</textarea></div></div><p class="foot">비워 두고 저장하면 메모가 지워져요. 진도는 그대로 나가고, 메모가 진도 위에 함께 보여요.</p>`,
         { save: async v => { const val = $('#ov-t', v).value.trim(); cfg.ov = cfg.ov || {}; cfg.ov[k] = cfg.ov[k] || {}; if (val) cfg.ov[k][w] = val; else delete cfg.ov[k][w]; dirty = true; draw(); } });
     });
-    $('#pl-reset').onclick = () => { cfg = { rest: (DEF_REST[Y] || []).slice(), ov: cfg.ov }; dirty = true; draw(); };
+    $('#pl-reset').onclick = () => { cfg = { rest: (DEF_REST[Y] || []).slice(), ov: cfg.ov, exam: (DEF_EXAM[Y] || []).slice() }; dirty = true; draw(); };
     $('#pl-save').onclick = async e => {
       e.target.disabled = true;
-      try { await api('planSave', { year: Y, rest: cfg.rest, ov: cfg.ov }); S.tt.plans = S.tt.plans || {}; S.tt.plans[Y] = JSON.parse(JSON.stringify(cfg)); if (S.adm) cache.set('c_adm', S.adm); dirty = false; toast('저장했어요'); draw(); }
+      try { await api('planSave', { year: Y, rest: cfg.rest, ov: cfg.ov, exam: cfg.exam }); S.tt.plans = S.tt.plans || {}; S.tt.plans[Y] = JSON.parse(JSON.stringify(cfg)); if (S.adm) cache.set('c_adm', S.adm); dirty = false; toast('저장했어요'); draw(); }
       catch (x) { toast(x.message); e.target.disabled = false; }
     };
   };
@@ -308,15 +328,27 @@ function pickPhoto() {
 const KDAY = ['일', '월', '화', '수', '목', '금', '토'];
 const dayOf = s => KDAY[pd(s).getDay()];
 function makeupForm(done, adminCtx) {
-  const tt = S.tt || (S.adm && S.adm.tt), st = tt ? tt.settings : { gridStart: '10:00', gridEnd: '22:00', days: DAYS };
+  let tt = S.tt || (S.adm && S.adm.tt), st = tt ? tt.settings : { gridStart: '10:00', gridEnd: '22:00', days: [] };
   const x = adminCtx && adminCtx.x;
-  const busyOn = date => {
-    if (!tt || !date) return '';
-    const dw = dayOf(date), cl = tt.classes.filter(c => c.day === dw && (!c.from || c.from <= date) && (!c.to || date <= c.to)).map(c => `${c.start}–${c.end}`);
-    const mk = (tt.busy || []).filter(b => b.date === date).map(b => `${b.start}–${b.end} 보강`);
-    const days = st.days || [];
-    if (days.length && !days.includes(dw)) return `${dw}요일은 쉬는 날이에요.`;
-    return cl.concat(mk).length ? `이 날 이미 찬 시간 · ${cl.concat(mk).join(', ')}` : '이 날은 모든 시간이 비어 있어요.';
+  /* 그 날 10~22시를 30분 칸으로: 찬 시간은 색칠, 빈 칸을 누르면 시작 시간 선택 */
+  const busyOn = (date, v) => {
+    if (!tt || !date) return '날짜를 고르면 그 날 비어 있는 시간을 그림으로 보여 드려요.';
+    const dw = dayOf(date), days = st.days || [];
+    if (days.length && !days.includes(dw)) return `<b>${dw}요일은 쉬는 날이에요.</b>`;
+    const cl = tt.classes.filter(c => c.day === dw && (!c.from || c.from <= date) && (!c.to || date <= c.to)).map(c => ({ a: min(c.start), z: min(c.end), k: 'cls', t: adminCtx ? c.title : '수업' }));
+    const mk = (tt.busy || []).filter(b => b.date === date && !(x && b.start === x.start && b.end === x.end)).map(b => ({ a: min(b.start), z: min(b.end), k: 'mk', t: '보강' }));
+    const occ = cl.concat(mk), g0 = min(st.gridStart || '10:00'), g1 = min(st.gridEnd || '22:00');
+    const selA = min($('#mk-start', v).value), selZ = adminCtx ? min($('#mk-end', v).value) : selA + 60 * +$('#mk-dur', v).value;
+    let cells = '';
+    for (let m = g0; m < g1; m += 30) {
+      const o = occ.find(q => m >= q.a && m < q.z), sel = m >= selA && m < selZ;
+      cells += `<button type="button" class="sl ${o ? o.k : 'free'}${sel ? ' sel' : ''}${sel && o ? ' clash' : ''}" ${o ? 'disabled' : `data-sl="${hm(m)}"`} title="${hm(m)}${o ? ' · ' + esc(o.t) : ' · 비어 있음'}"></button>`;
+    }
+    let ticks = ''; for (let m = g0; m <= g1; m += 120) ticks += `<span style="left:${(m - g0) / (g1 - g0) * 100}%">${m / 60}</span>`;
+    const clash = occ.some(q => selA < q.z && q.a < selZ);
+    return `<div class="slots">${cells}</div><div class="sltk">${ticks}</div>
+      <div class="sllg"><span><i class="free"></i>빈 시간 (눌러서 선택)</span><span><i class="cls"></i>수업</span><span><i class="mk"></i>보강</span><span><i class="sel"></i>내 요청</span></div>
+      ${clash ? '<b style="color:var(--red)">고른 시간이 다른 수업과 겹쳐요.</b>' : ''}`;
   };
   const s = sheet(adminCtx ? (x ? '보강 수정' : '보강 추가') : '보강 요청', `<div class="g">
     ${adminCtx ? `<div class="r"><label for="mk-id">학생</label><select id="mk-id">${S.adm.members.filter(m => m.status !== '탈퇴').map(m => `<option value="${esc(m.id)}" ${x && x.id === m.id ? 'selected' : ''}>${esc(m.name)} · ${esc(m.label)}</option>`).join('')}</select></div>` : ''}
@@ -326,12 +358,19 @@ function makeupForm(done, adminCtx) {
     ${adminCtx ? `<div class="r"><label for="mk-end">끝</label><select id="mk-end">${timeOpts(x ? x.end : '16:00', st.gridStart, st.gridEnd)}</select></div><div class="r"><label for="mk-st">상태</label><select id="mk-st">${opt([['승인', '확정'], ['검토 중', '검토 중'], ['보류', '보류'], ['취소', '취소']], x ? x.status : '승인')}</select></div>`
       : `<div class="r"><label for="mk-dur">시간</label><select id="mk-dur">${opt([[2, '2시간'], [1, '1시간']], 2)}</select></div>`}
     <div class="r col"><label for="mk-memo">메모</label><textarea id="mk-memo" placeholder="${adminCtx ? '예: 어머님 전화 · 12/3 결석분' : '예: 12월 3일 결석분이에요'}">${esc(x ? x.memo : '')}</textarea></div></div>
-    <p class="foot" id="mk-busy">날짜를 고르면 그 날 비어 있는 시간을 알려 드려요.</p>
+    ${!adminCtx && fam().length > 1 ? `<p class="cap">형제도 같이 보강</p><div class="g">${fam().filter(k => k.id !== S.me.profile.id).map(k => `<label class="r" style="cursor:pointer"><span class="l">${esc(k.name)}<small>${esc(k.label)} · 같은 시간으로 같이 요청해요</small></span><input type="checkbox" class="mk-with" value="${esc(k.id)}" style="width:auto;flex:none"></label>`).join('')}</div>` : ''}
+    <div class="foot" id="mk-busy">날짜를 고르면 그 날 비어 있는 시간을 그림으로 보여 드려요.</div>
     ${adminCtx ? `<label class="r" style="cursor:pointer;margin-top:8px"><span class="l">다른 수업과 겹쳐도 저장</span><input type="checkbox" id="mk-force" style="width:auto;flex:none"></label>${x ? '<button class="btn danger" id="mk-del" style="margin-top:12px">보강 삭제</button>' : ''}` : ''}`,
-    { saveText: adminCtx ? '저장' : '요청', onOpen: v => { $('#mk-date', v).onchange = e => { $('#mk-busy', v).textContent = busyOn(e.target.value); }; if (x) $('#mk-busy', v).textContent = busyOn(x.date); },
+    { saveText: adminCtx ? '저장' : '요청', onOpen: v => {
+        const re = () => { $('#mk-busy', v).innerHTML = busyOn($('#mk-date', v).value, v); };
+        ['#mk-date', '#mk-start', '#mk-dur', '#mk-end'].forEach(id => { const f = $(id, v); if (f) f.addEventListener('change', re); });
+        $('#mk-busy', v).onclick = e => { const b = e.target.closest('[data-sl]'); if (!b) return; $('#mk-start', v).value = b.dataset.sl; if (adminCtx) { const d0 = min($('#mk-end', v).value) - min($('#mk-start', v).value); $('#mk-end', v).value = hm(min(b.dataset.sl) + (d0 > 0 ? d0 : 120)); } re(); };
+        re();
+        if (!tt) api(S.role === 'admin' ? 'adminData' : 'timetable').then(d => { tt = S.role === 'admin' ? d.tt : d; st = tt.settings || st; if (!S.tt) S.tt = tt; re(); }).catch(() => {}); },
       save: async v => {
         if (adminCtx) await api('makeupSave', { mid: x ? x.mid : '', id: $('#mk-id', v).value, date: $('#mk-date', v).value, start: $('#mk-start', v).value, end: $('#mk-end', v).value, type: $('#mk-type', v).value, status: $('#mk-st', v).value, memo: $('#mk-memo', v).value, force: $('#mk-force', v).checked });
-        else await api('makeupRequest', { date: $('#mk-date', v).value, start: $('#mk-start', v).value, dur: +$('#mk-dur', v).value, type: $('#mk-type', v).value, memo: $('#mk-memo', v).value });
+        else { const w = $$('.mk-with:checked', v).map(i => i.value); const r = await api('makeupRequest', { date: $('#mk-date', v).value, start: $('#mk-start', v).value, dur: +$('#mk-dur', v).value, type: $('#mk-type', v).value, memo: $('#mk-memo', v).value, with: w });
+          if (w.length) { if ((r.count || 1) < w.length + 1) throw new Error('형제 같이 요청은 서버를 새 버전으로 배포해야 돼요.'); toast(`${w.length + 1}명 같이 요청했어요`); } }
         toast(adminCtx ? '저장했어요' : '요청했어요. 선생님이 확인하면 확정돼요.'); done && done();
       } });
   const del = $('#mk-del', s.el);
@@ -388,6 +427,133 @@ function missedNotes() {
     });
   }
   return out;
+}
+
+/* ── 백지 복습: 하원할 때 찍은 ‘오늘 배운 것’ 종이 ── */
+const STARS = ['선생님 확인 전', '조금 더 채워 봐요', '잘 기억했어요', '거의 다 기억했어요'];
+const starHtml = n => n ? `<span class="stars" aria-label="기억도 ${n}/3">${'★'.repeat(n)}<i>${'★'.repeat(3 - n)}</i></span>` : '<span class="stars none">확인 전</span>';
+const rcKey = r => r && r.last ? r.last + '#' + r.count + '#' + (r.stars || 0) : '';
+const rcSeen = (id, r) => store.get('saem_seen_recall_' + id) === rcKey(r);
+const recallNew = () => { if (!S.me) return false; const r = S.me.recall; if (r && r.last && !rcSeen(S.me.profile.id, r)) return true; return fam().some(k => k.id !== S.me.profile.id && k.recall && k.recall.last && !rcSeen(k.id, k.recall)); };
+/* ── 형제·자매: 한 번 로그인하고 아이를 바꿔 가며 보기 ── */
+const fam = () => (S.me && S.me.family) || [];
+function switchKid(id, hash) {
+  if (!S.me || id === S.me.profile.id) { if (hash) location.hash = hash; return; }
+  S.as = id; store.set('saem_as', id);
+  Object.keys(localStorage).filter(k => /^c_(home|me_|rc_)/.test(k)).forEach(k => store.set(k, null));
+  S.me = null; S.tt = null; S.notes = null; S.month = null; S.rcm = null;
+  const h = hash || location.hash || '#home';
+  if (location.hash === h) route(); else location.hash = h;
+}
+function kidBar() {
+  const F = fam(); if (F.length < 2) return '';
+  return `<div class="kids" role="group" aria-label="아이 고르기">${F.map(k => `<button type="button" data-kid="${esc(k.id)}" aria-pressed="${k.id === S.me.profile.id}" class="${k.photo ? '' : 'np'}">${k.photo ? avatar(k, 30) : ''}<span>${esc(k.name)}</span><small>${esc(k.label)}</small></button>`).join('')}</div>`;
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-kid]'); if (!b || !S.me) return; e.preventDefault(); switchKid(b.dataset.kid, b.dataset.go || null); });
+/* 마이페이지: 형제가 있으면 가족 합계 + 아이별 금액 (누르면 그 아이 화면으로) */
+function famTotal(me, E) {
+  const F = me.family || []; if (F.length < 2) return '';
+  const rows = F.map(k => k.id === me.profile.id ? { ...k, total: E.total, hours: E.hours, cur: true } : k);
+  const sum = rows.reduce((a, k) => a + (+k.total || 0), 0);
+  return `<div class="g famt"><div class="r"><span class="l"><small>가족 합계 · 한 번에 내실 금액</small><span class="big">${sum.toLocaleString('ko-KR')}<small> 원</small></span></span></div>
+    ${rows.map(k => `<button class="r" ${k.cur ? 'disabled' : `data-kid="${esc(k.id)}"`}><span class="l">${esc(k.name)}<small>${esc(k.label)} · 출석 ${k.hours || 0}시간${k.cur ? ' · 지금 보는 중' : ''}</small></span><span class="v">${won(+k.total || 0)}</span>${k.cur ? '' : '<span class="chev"></span>'}</button>`).join('')}</div>
+    <p class="cap" style="margin-top:14px">${esc(me.profile.name)} 내역</p>`;
+}
+function recallNudge() {
+  if (!S.me) return '';
+  const me = S.me.profile, F = fam().length > 1;
+  const L = [{ id: me.id, name: me.name, recall: S.me.recall }].concat(fam().filter(k => k.id !== me.id)).filter(k => k.recall && k.recall.last && !rcSeen(k.id, k.recall));
+  return L.map(k => {
+    const r = k.recall, d = r.last, md = +d.slice(5, 7) + '/' + +d.slice(8), other = k.id !== me.id;
+    return `<a class="buynote rcn" href="#my/recall" ${other ? `data-kid="${esc(k.id)}" data-go="#my/recall"` : ''} style="margin-left:4px;border-radius:18px;--red:var(--green)"><span class="bn-h">📝 ${F ? esc(k.name) + ' · ' : ''}${d === today() ? '오늘' : md} 배운 것을 백지에 적었어요</span><span>${r.count}장 · ${r.stars ? '기억도 ' + starHtml(r.stars) : '선생님 확인 전'}</span><span class="bn-go">백지 복습 보기 ›</span></a>`;
+  }).join('');
+}
+/* 크게 보기: 미리보기를 먼저 띄우고 원본을 받아 바꿔요. 같은 날 여러 장이면 넘겨 보기 */
+function recallViewer(list, i, { admin, onChange } = {}) {
+  let k = i;
+  const s = sheet(`${list[0].date.slice(5).replace('-', '/')} (${list[0].day}) ${admin ? list[0].name + ' · ' : ''}백지 복습`, `<div class="rcv"><img id="rv-img" alt="백지 복습 사진"><div class="rcv-n"><button class="btn sm sec" id="rv-p" aria-label="이전 장">‹</button><span id="rv-c"></span><button class="btn sm sec" id="rv-n" aria-label="다음 장">›</button></div></div>
+    <div class="g"><div class="r"><span class="l">기억도<small>${STARS.slice(1).map((t, j) => '★'.repeat(j + 1) + ' ' + t).join(' · ')}</small></span><span class="v" id="rv-st"></span></div></div>
+    ${admin ? '<p class="cap">기억도 매기기</p><div class="seg3" id="rv-set"></div><button class="btn danger" id="rv-del" style="margin-top:14px;background:var(--fill)">이 장 지우기</button>' : ''}`);
+  const show = async () => {
+    const x = list[k], img = $('#rv-img', s.el);
+    img.src = x.thumb; img.classList.add('lo');
+    $('#rv-c', s.el).textContent = `${k + 1} / ${list.length}`;
+    $('#rv-p', s.el).disabled = k === 0; $('#rv-n', s.el).disabled = k === list.length - 1;
+    $('#rv-p', s.el).parentNode.style.display = list.length > 1 ? '' : 'none';
+    $('#rv-st', s.el).innerHTML = starHtml(x.stars);
+    if (admin) $('#rv-set', s.el).innerHTML = [0, 1, 2, 3].map(n => `<button class="chip" data-st="${n}" aria-pressed="${x.stars === n}">${n ? '★'.repeat(n) : '없음'}</button>`).join('');
+    try { const r = await api('recallImage', { rid: x.rid }); if (list[k] === x && document.contains(img)) { img.src = r.data; img.classList.remove('lo'); } } catch (e) { toast(e.message); }
+  };
+  $('#rv-p', s.el).onclick = () => { if (k > 0) { k--; show(); } };
+  $('#rv-n', s.el).onclick = () => { if (k < list.length - 1) { k++; show(); } };
+  let sx = null; const im = $('.rcv', s.el);
+  im.addEventListener('touchstart', e => { sx = e.touches[0].clientX; }, { passive: true });
+  im.addEventListener('touchend', e => { if (sx == null) return; const dx = e.changedTouches[0].clientX - sx; sx = null; if (Math.abs(dx) > 50) (dx < 0 ? $('#rv-n', s.el) : $('#rv-p', s.el)).click(); });
+  if (admin) {
+    $('#rv-set', s.el).onclick = async e => {
+      const b = e.target.closest('[data-st]'); if (!b) return; const n = +b.dataset.st, x = list[k];
+      try { await api('recallStar', { id: x.id, date: x.date, stars: n }); list.forEach(y => y.stars = n); show(); onChange && onChange(); toast(n ? '기억도 ' + '★'.repeat(n) : '기억도를 지웠어요'); } catch (er) { toast(er.message); }
+    };
+    $('#rv-del', s.el).onclick = async () => {
+      if (!await ask('이 장을 지울까요? 학부모 화면에서도 사라져요.', '지우기', true)) return;
+      try { await api('recallDelete', { rid: list[k].rid }); list.splice(k, 1); onChange && onChange(); if (!list.length) return s.close(); k = Math.min(k, list.length - 1); show(); } catch (er) { toast(er.message); }
+    };
+  }
+  show();
+  return s;
+}
+const byDate = items => { const g = {}; items.forEach(x => (g[x.date] = g[x.date] || []).push(x)); return Object.entries(g).sort((a, b) => a[0] < b[0] ? 1 : -1); };
+/* 마이페이지: 달별 백지 복습 */
+async function myRecall(box) {
+  let month = S.rcm || ym();
+  const draw = d => {
+    const att = new Set((S.me.attendance || []).filter(a => a.in && a.date.startsWith(month)).map(a => a.date));
+    const G = byDate(d.items), days = G.length, aDays = att.size;
+    const first = Object.keys(d.months || {}).sort()[0];
+    box.innerHTML = `<h2 class="hd">백지 복습<span class="sp"></span><button class="btn sm sec" data-rm="-1" aria-label="이전 달" ${first && month <= first ? 'disabled' : ''}>‹</button><span style="font-size:16px;font-variant-numeric:tabular-nums">${month.replace('-', '. ')}</span><button class="btn sm sec" data-rm="1" aria-label="다음 달" ${month >= ym() ? 'disabled' : ''}>›</button></h2>
+      <p class="foot" style="margin:-4px 4px 10px">수업이 끝나면 오늘 배운 것을 빈 종이에 모두 적어요. 하원할 때 찍어 올린 종이예요.</p>
+      ${aDays || days ? `<div class="rcsum"><b>${days}</b>일 적었어요<small>이 달 등원 ${aDays}일</small></div>` : ''}
+      <div class="g">${G.length ? G.map(([dt, L]) => `<div class="r rcrow"><span class="l"><b>${+dt.slice(5, 7)}/${+dt.slice(8)} (${esc(L[0].day)})</b><small>${L.length}장 · ${starHtml(L[0].stars)}</small></span><span class="rcth">${L.map((x, j) => `<button data-rd="${dt}" data-rj="${j}" aria-label="${j + 1}번째 장 크게 보기"><img src="${x.thumb}" alt=""></button>`).join('')}</span></div>`).join('')
+        : '<div class="empty">이 달에는 올린 백지가 없어요.</div>'}</div>`;
+    $$('[data-rm]', box).forEach(b => b.onclick = () => { month = S.rcm = shiftMonth(month, +b.dataset.rm); load(); });
+    $$('[data-rd]', box).forEach(b => b.onclick = () => { const L = G.find(g => g[0] === b.dataset.rd)[1]; recallViewer(L, +b.dataset.rj); });
+  };
+  const load = async () => {
+    const key = 'c_rc_' + month, old = cache.get(key);
+    if (old) draw(old); else box.innerHTML = '<h2 class="hd">백지 복습</h2><div class="g"><div class="empty">불러오는 중…</div></div>';
+    try {
+      const d = await api('recall', { month }); cache.set(key, d);
+      if (!old || JSON.stringify(old) !== JSON.stringify(d)) draw(d);
+    } catch (e) { if (!old) box.innerHTML = `<h2 class="hd">백지 복습</h2><div class="g"><div class="empty">${/알 수 없는 요청/.test(e.message) ? '서버를 새 버전으로 배포하면 보여요.' : esc(e.message)}</div></div>`; }
+    if (S.me.recall && S.me.recall.last) { store.set('saem_seen_recall_' + S.me.profile.id, rcKey(S.me.recall)); chrome('my'); }
+  };
+  load();
+}
+/* 관리자: 날짜별로 학생들 백지 보고 기억도 매기기 */
+async function aRecall(el) {
+  let date = S.rcd || today();
+  const draw = d => {
+    const G = {}; d.items.forEach(x => (G[x.id] = G[x.id] || []).push(x));
+    const rows = Object.values(G).sort((a, b) => a[0].name.localeCompare(b[0].name, 'ko'));
+    el.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin:14px 0 6px"><button class="btn sm sec" data-rdd="-1" aria-label="전날">‹</button><input type="date" id="rc-date" value="${date}" style="width:auto;text-align:left" aria-label="날짜"><button class="btn sm sec" data-rdd="1" aria-label="다음 날" ${date >= today() ? 'disabled' : ''}>›</button><span class="sp" style="flex:1"></span><small style="color:var(--mut)">${rows.length}명 · ${d.items.length}장</small></div>
+      <div class="g">${rows.length ? rows.map(L => `<div class="r rcrow"><span class="l"><b>${esc(L[0].name)}</b><small>${L.length}장 · ${esc(L[0].created.slice(11))}</small></span><span class="rcth">${L.map((x, j) => `<button data-ri="${esc(x.id)}" data-rj="${j}" aria-label="크게 보기"><img src="${x.thumb}" alt=""></button>`).join('')}</span><span class="rcst" role="group" aria-label="${esc(L[0].name)} 기억도">${[1, 2, 3].map(n => `<button data-sid="${esc(L[0].id)}" data-sn="${n}" aria-pressed="${L[0].stars >= n}" aria-label="★${n}">★</button>`).join('')}</span></div>`).join('')
+        : '<div class="empty">이 날 올라온 백지가 없어요.</div>'}</div>
+      ${d.missing.length ? `<p class="cap">등원했는데 안 올린 학생</p><div class="g"><div class="r"><span class="l">${d.missing.map(m => esc(m.name)).join(', ')}</span></div></div>` : ''}
+      <p class="foot">별을 누르면 바로 저장돼요. 같은 별을 다시 누르면 지워져요. 사진을 누르면 크게 보고 장을 지울 수 있어요.</p>`;
+    $$('[data-rdd]', el).forEach(b => b.onclick = () => { const t = pd(date); t.setDate(t.getDate() + +b.dataset.rdd); date = S.rcd = ds(t); load(); });
+    $('#rc-date', el).onchange = e => { if (e.target.value) { date = S.rcd = e.target.value; load(); } };
+    $$('[data-ri]', el).forEach(b => b.onclick = () => recallViewer(G[b.dataset.ri], +b.dataset.rj, { admin: true, onChange: () => draw(d) }));
+    $$('[data-sid]', el).forEach(b => b.onclick = async () => {
+      const L = G[b.dataset.sid], n = +b.dataset.sn, v = L[0].stars === n ? 0 : n;
+      try { await api('recallStar', { id: b.dataset.sid, date, stars: v }); L.forEach(y => y.stars = v); draw(d); } catch (e) { toast(e.message); }
+    });
+  };
+  const load = async () => {
+    el.innerHTML = '<div class="spin"></div>';
+    try { const d = await api('recallDay', { date }); d.items.forEach(x => x.stars = +x.stars || 0); draw(d); }
+    catch (e) { el.innerHTML = `<div class="g" style="margin-top:14px"><div class="empty">${/알 수 없는 요청/.test(e.message) ? '서버(Apps Script)를 새 버전으로 배포하면 보여요.' : esc(e.message)}</div></div>`; }
+  };
+  load();
 }
 function noteNudge() {
   const L = missedNotes(); if (!L.length) return '';
@@ -584,17 +750,31 @@ async function api(action, data = {}) {
   }
   return api1(action, data);
 }
+/* 서버를 기다리는 동안: 위쪽 진행 막대 + 0.4초 넘으면 '불러오는 중…' */
+const NET = { n: 0, t: 0 };
+function netStart() {
+  if (NET.n++ === 0) {
+    document.body.classList.add('net');
+    clearTimeout(NET.t); NET.t = setTimeout(() => { if (NET.n > 0) document.body.classList.add('net-slow'); }, 400);
+  }
+}
+function netEnd() { if (--NET.n <= 0) { NET.n = 0; clearTimeout(NET.t); document.body.classList.remove('net', 'net-slow'); } }
 async function api1(action, data = {}) {
+  netStart();
+  try { return await api0(action, data); } finally { netEnd(); }
+}
+async function api0(action, data = {}) {
   if (!CFG.api) throw new Error('서버가 아직 연결되지 않았어요. config.js에 주소를 넣어 주세요.');
-  const r = await fetch(CFG.api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action, token: S.token, ...data }) });
+  const r = await fetch(CFG.api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action, token: S.token, ...(S.role === 'member' && S.as && !('as' in data) ? { as: S.as } : {}), ...data }) });
   const j = await r.json();
   if (!j.ok) {
+    if (/같은 가족/.test(j.error || '') && S.as && data.as === undefined) { S.as = null; store.set('saem_as', null); return api0(action, data); }
     if (/로그인/.test(j.error || '') && S.token && action !== 'login') { logoutLocal(); location.hash = '#login'; }
     throw new Error(j.error || '문제가 생겼어요.');
   }
   return j;
 }
-function logoutLocal() { S.token = S.role = null; S.me = S.adm = null; store.set('saem_t', null); store.set('saem_r', null); ['c_pub', 'c_home', 'c_adm'].forEach(k => store.set(k, null)); }
+function logoutLocal() { S.as = null; store.set('saem_as', null); S.token = S.role = null; S.me = S.adm = null; store.set('saem_t', null); store.set('saem_r', null); ['c_pub', 'c_home', 'c_adm'].forEach(k => store.set(k, null)); }
 /* 지난번 결과를 먼저 보여 주고, 뒤에서 새 값을 받아 바뀌었을 때만 다시 그림 */
 const cache = { get: k => { try { return JSON.parse(store.get(k) || 'null'); } catch (e) { return null; } }, set: (k, v) => store.set(k, JSON.stringify(v)) };
 async function swr(key, fetcher, draw) {
@@ -618,8 +798,8 @@ function sheet(title, body, { save, saveText = '저장', onOpen } = {}) {
   document.addEventListener('keydown', key);
   v.addEventListener('click', e => { if (e.target === v || e.target.closest('[data-x]')) close(); });
   if (save) $('[data-s]', v).onclick = async () => {
-    const b = $('[data-s]', v); b.disabled = true; $('[data-err]', v).textContent = '';
-    try { const r = await save(v); if (r !== false) close(); } catch (e) { $('[data-err]', v).textContent = e.message; } finally { b.disabled = false; }
+    const b = $('[data-s]', v); if (b.disabled) return; b.disabled = true; b.classList.add('busy'); $('[data-err]', v).textContent = '';
+    try { const r = await save(v); if (r !== false) close(); } catch (e) { $('[data-err]', v).textContent = e.message; } finally { b.disabled = false; b.classList.remove('busy'); }
   };
   document.body.append(v); onOpen && onOpen(v);
   setTimeout(() => { const f = $('input,select,textarea', v); f && f.focus({ preventScroll: true }); }, 60);
@@ -646,7 +826,8 @@ const today = () => { const d = new Date(Date.now() + 9 * 3600e3); return d.toIS
 const ym = () => today().slice(0, 7);
 const shiftMonth = (m, k) => { const [y, mo] = m.split('-').map(Number); const d = new Date(Date.UTC(y, mo - 1 + k, 1)); return d.toISOString().slice(0, 7); };
 const statusPill = s => `<span class="pill ${s === '채택' ? 'ok' : s === '보류' ? 'hold' : s === '검토 중' ? 'wait' : 'no'}">${esc(s)}</span>`;
-const loading = () => { $('#view').innerHTML = '<div class="spin" aria-label="불러오는 중"></div>'; };
+const SKEL = '<div class="skel" aria-label="불러오는 중" role="status"><i class="sk-h"></i><i class="sk-s"></i><i class="sk-c"></i><i class="sk-c"></i><i class="sk-c sk-short"></i></div>';
+const loading = () => { $('#view').innerHTML = SKEL; };
 const fail = e => { $('#view').innerHTML = `<div class="g" style="margin-top:20px"><div class="empty">${esc(e.message)}</div></div>${!CFG.api ? demoNote() : ''}`; };
 const demoNote = () => `<div class="banner">아직 신청 명부(구글 시트)와 연결되지 않은 미리보기예요. README의 순서대로 연결하면 로그인·시간표·제안이 모두 작동합니다.</div>`;
 
@@ -671,7 +852,7 @@ function chrome(route) {
     : S.role === 'admin' ? [['home', '시간표', 'tt'], ['progress', '이번 주', 'pg'], ['notes', '노트', 'nt'], ['admin', '관리', 'ad'], ['board', '자료실', 'bd']]
     : [['home', '시간표', 'tt'], ['progress', '이번 주', 'pg'], ['books', '교재', 'bk'], ['login', '로그인', 'in']];
   const due = S.role === 'member' && S.me && toBuy(S.me.profile);
-  $('#tab').innerHTML = tabs.map(([r, l, i]) => `<a href="${r === 'books' ? 'books.html' : '#' + r}" class="${r === route ? 'on' : ''}${(r === 'my' && due) || (r === 'notes' && S.role === 'member' && missedNotes().length) ? ' due' : ''}" ${r === route ? 'aria-current="page"' : ''}><svg viewBox="0 0 26 26">${ICON[i]}</svg>${l}</a>`).join('');
+  $('#tab').innerHTML = tabs.map(([r, l, i]) => `<a href="${r === 'books' ? 'books.html' : '#' + r}" class="${r === route ? 'on' : ''}${(r === 'my' && (due || recallNew())) || (r === 'notes' && S.role === 'member' && missedNotes().length) ? ' due' : ''}" ${r === route ? 'aria-current="page"' : ''}><svg viewBox="0 0 26 26">${ICON[i]}</svg>${l}</a>`).join('');
 }
 
 /* ── timetable grid ── */
@@ -705,7 +886,7 @@ function whoIn(cid) {
   const ids = String(c.members || '').split(',').map(s => s.trim()).filter(Boolean), ms = ids.map(id => S.adm.members.find(m => m.id === id)).filter(Boolean);
   const bk = c.type === 's' && CUR && c.book ? CUR.B.find(b => b.id === c.book) : null;
   const s = sheet(c.title || TY[c.type], `<div class="g"><div class="r"><span class="l">${esc(c.day)}요일 ${esc(c.start)}–${esc(c.end)}<small>${esc(TY[c.type] || '')}${bk ? ' · ' + esc(bk.sn) : ''}${c.from ? ' · ' + esc(c.from) + ' 시작' : ''}${c.to ? ' · ' + esc(c.to) + ' 종료' : ''}</small></span></div></div>
-    <p class="cap">듣는 학생 ${ms.length}명</p><div class="g">${ms.length ? ms.map(m => `<div class="r"><span class="l"><b>${esc(m.name)}</b><small>${esc(m.label)}${m.phone ? ' · ' + esc(m.phone) : ''}</small></span><span class="v">${esc(m.status || '재원')}</span></div>`).join('') : '<div class="empty">아직 학생이 없어요.</div>'}</div>
+    <p class="cap">듣는 학생 ${ms.length}명</p><div class="g">${ms.length ? ms.map(m => `<div class="r"><span class="l"><b>${esc(m.name)}</b>${sibs(m).length ? ` <span class="pill sib">형제 ${esc(sibs(m).map(x => x.name).join('·'))}</span>` : ''}<small>${esc(m.label)}${m.phone ? ' · ' + esc(m.phone) : ''}</small></span><span class="v">${esc(m.status || '재원')}</span></div>`).join('') : '<div class="empty">아직 학생이 없어요.</div>'}</div>
     ${c.type === 's' ? `<p class="cap">반 전체 휴강 · 진도를 한 주 미뤄요</p><div class="g">${(S.adm.cancels || []).filter(x => x.cid === c.cid).map(x => `<div class="r"><span class="l">${esc(x.date)} (${esc(dayOf(x.date))})<small>${esc(x.memo || '휴강')}</small></span><button class="btn sm sec" data-cxd="${x.idx}">되돌리기</button></div>`).join('')}
       <div class="r"><input id="cx-date" type="date" aria-label="휴강 날짜" style="text-align:left"><button class="btn sm" id="cx-add">휴강 넣기</button></div></div><p class="foot">${esc(c.day)}요일 날짜를 골라 주세요. 쉬는 주(연간 계획)는 따로 넣지 않아도 자동으로 빠져요.</p>` : ''}
     <button class="btn sec" id="who-edit" style="margin-top:16px">수업 수정</button>`);
@@ -718,8 +899,8 @@ function drawHome() {
   const tt = S.tt, isM = S.role === 'member', writeOpen = tt.today >= tt.settings.writingOpen;
   const focusOn = !!$('#fseg [data-v="me"][aria-pressed="true"]');
   $('#view').innerHTML = `
-    <div class="hero"><img src="assets/face-round.png" alt="최진영 소장 캐릭터"><div class="bubble">${isM ? `<b>${esc(S.me.profile.label)}</b> ${esc(S.me.profile.name)} 학생, 반가워요!` : '샘이 깊은 국어의 이번 주 시간표예요.'}</div></div>
-    ${isM ? buyNote(S.me.profile) + noteNudge() : ''}
+    ${isM ? kidBar() : ''}<div class="hero"><img src="assets/face-round.png" alt="최진영 소장 캐릭터"><div class="bubble">${isM ? `<b>${esc(S.me.profile.label)}</b> ${esc(S.me.profile.name)} 학생, 반가워요!` : '샘이 깊은 국어의 이번 주 시간표예요.'}</div></div>
+    ${isM ? recallNudge() + buyNote(S.me.profile) + noteNudge() : ''}
     <div class="notice t-w" style="margin-top:16px">✎ 수행평가 대비 글쓰기 — 국어 교과 수행평가만 준비해요. ${writeOpen ? '지금 신청할 수 있어요.' : esc(+tt.settings.writingOpen.slice(5, 7) + '월 ' + +tt.settings.writingOpen.slice(8, 10) + '일부터 신청 · 학기 중에만 운영')}</div>
     <h2 class="hd">시간표<span class="sp"></span></h2>
     ${isM ? '<div id="fseg" style="margin:0 0 12px"></div>' : ''}
@@ -748,7 +929,7 @@ function vLogin() {
     e.preventDefault(); const b = $('#lf .btn'); b.disabled = true; $('#lerr').textContent = '';
     try {
       const r = await api('login', { id: $('#lid').value.trim(), pw: $('#lpw').value });
-      S.token = r.token; S.role = r.role; store.set('saem_t', r.token); store.set('saem_r', r.role);
+      S.token = r.token; S.role = r.role; store.set('saem_t', r.token); store.set('saem_r', r.role); S.as = null; store.set('saem_as', null);
       if (r.role === 'member') { const d = await api('home'); cache.set('c_home', d); S.tt = d.tt; S.me = d.me; }
       else { const d = await api('adminData'); cache.set('c_adm', d); S.adm = d; }
       location.hash = r.role === 'admin' ? '#admin' : '#home';
@@ -853,12 +1034,13 @@ async function vMy() {
     const me = S.me, p = me.profile, E = me.estimate;
     const lines = E.lines.filter(l => !l.noClass);
     $('#view').innerHTML = `
-      <div class="hero"><button class="avb" id="avb" aria-label="프로필 사진 바꾸기">${avatar(p, 72)}<span class="avc">사진</span></button>
+      ${kidBar()}<div class="hero"><button class="avb" id="avb" aria-label="프로필 사진 바꾸기">${avatar(p, 72)}<span class="avc">사진</span></button>
       <div><div style="font-size:22px;font-weight:800">${esc(p.name)}</div><div class="sub" style="margin:0">${esc(p.label)} · ${esc(p.id)}</div></div></div>
       ${noteNudge()}
+      <div id="myrc"></div>
       ${myBooks(p)}
       <h2 class="hd">예상 수강료<span class="sp"></span><button class="btn sm sec" data-mo="-1" aria-label="이전 달">‹</button><span style="font-size:16px;font-variant-numeric:tabular-nums">${month.replace('-', '. ')}</span><button class="btn sm sec" data-mo="1" aria-label="다음 달">›</button></h2>
-      <div class="g"><div class="r"><span class="l"><span class="big">${E.total.toLocaleString('ko-KR')}<small> 원</small></span><small style="margin-top:4px">출석 ${E.hours}시간 × 시간당 ${won(E.rate)}${E.lines.some(l => l.type === 'w' && l.amount) ? ` (글쓰기는 재료비 ${won(E.material)} 추가)` : ''}</small></span></div></div>
+      ${famTotal(me, E)}<div class="g"><div class="r"><span class="l"><span class="big">${E.total.toLocaleString('ko-KR')}<small> 원</small></span><small style="margin-top:4px">출석 ${E.hours}시간 × 시간당 ${won(E.rate)}${E.lines.some(l => l.type === 'w' && l.amount) ? ` (글쓰기는 재료비 ${won(E.material)} 추가)` : ''}</small></span></div></div>
       <p class="foot">예상 금액이에요. 실제 청구는 선생님이 확인한 뒤 다음 달 초에 안내드려요. 수업에 늦거나 일찍 가도 수업 시간 전체로 계산해요.</p>
       <p class="cap">${month.slice(5).replace(/^0/, '')}월 수업</p>
       <div class="g">${lines.length ? lines.map(l => `<div class="r t-${l.clinic ? 'n' : l.type}"><i class="sw"></i><span class="l">${esc(l.date.slice(5).replace('-', '/'))} (${esc(l.day)}) ${esc(l.title)}${l.clinic ? ' <span class="pill cl">클리닉</span>' : ''}${l.extra ? ' <span class="pill">추가</span>' : ''}<small>${l.attended ? `등원 ${esc(l.in || '-')} · 하원 ${esc(l.out || '-')}` : (l.date <= today() ? '결석 · 청구 안 함' : '예정')}</small></span><span class="v">${l.amount ? won(l.amount) : '–'}</span></div>`).join('') : '<div class="empty">이 달에는 수업이 없어요.</div>'}</div>
@@ -871,6 +1053,8 @@ async function vMy() {
       <div class="g"><div class="r"><span class="l">교과서 출판사</span><span class="v">${esc(p.publisher || '미입력')}</span></div><button class="r" id="out"><span class="l" style="color:var(--red)">로그아웃</span></button></div>`;
     $$('[data-mo]').forEach(b => b.onclick = () => { month = S.month = shiftMonth(month, +b.dataset.mo); draw(); });
     $$('[data-bt]').forEach(b => b.onclick = () => { const id = b.dataset.bt; bought.has(id) ? bought.del(id) : bought.add([id]); render(); chrome('my'); });
+    myRecall($('#myrc'));
+    if (location.hash === '#my/recall') setTimeout(() => { const b = $('#myrc'); b && b.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 80);
     if (S.goBooks) { S.goBooks = false; const mb = $('#mybooks'); mb && mb.scrollIntoView({ block: 'start' }); }
     $('#avb').onclick = async () => { try { const data = await pickPhoto(); if (!data) return; toast('사진을 올리는 중…'); const r = await api('avatarSave', { data }); S.me.profile.photo = r.photo; cache.set('c_me_' + month, S.me); const h = cache.get('c_home'); if (h) { h.me.profile.photo = r.photo; cache.set('c_home', h); } render(); chrome('my'); toast('바꿨어요'); } catch (e) { toast(e.message); } };
     $('#mk-add').onclick = () => makeupForm(() => { cache.set('c_me_' + month, null); draw(); });
@@ -937,7 +1121,7 @@ async function download(fid) {
 }
 
 /* ── 관리자 ── */
-const ATABS = [['prep', '수업 준비'], ['members', '회원'], ['classes', '시간표'], ['plan', '연간 계획'], ['proposals', '제안'], ['makeups', '보강'], ['attendance', '출결'], ['billing', '수강료'], ['exams', '시험기간'], ['notes', '강의 노트'], ['board', '자료실'], ['settings', '설정']];
+const ATABS = [['prep', '수업 준비'], ['recall', '백지 복습'], ['members', '회원'], ['classes', '시간표'], ['plan', '연간 계획'], ['proposals', '제안'], ['makeups', '보강'], ['attendance', '출결'], ['billing', '수강료'], ['exams', '시험기간'], ['notes', '강의 노트'], ['board', '자료실'], ['settings', '설정']];
 async function vAdmin(sub) {
   if (S.role !== 'admin') { location.hash = '#login'; return; }
   S.admTab = sub || S.admTab || 'prep';
@@ -948,22 +1132,23 @@ async function vAdmin(sub) {
   $('#view').innerHTML = `<h1 class="lt">관리</h1>${bookAlert ? `<div class="notice" style="margin-top:10px">📚 내년 EBS 교재를 확인할 때예요. 개정·출간 여부를 보고 Claude에게 교재·목차·표지 갱신을 요청해 주세요.</div>` : ''}<div class="chips" id="atabs" style="margin-top:8px">${tabsHtml(cache.get('c_adm'))}</div><div id="apane"><div class="spin"></div></div>`;
   $('#atabs').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; location.hash = b.dataset.t === 'plan' ? '#plan' : b.dataset.t === 'notes' ? '#notes' : '#admin/' + b.dataset.t; };
   const my = SEQ, old = cache.get('c_adm');
-  const P = { prep: aPrep, members: aMembers, classes: aClasses, proposals: aProposals, makeups: aMakeups, attendance: aAttendance, billing: aBilling, exams: aExams, board: aBoard, settings: aSettings }[S.admTab] || aMembers;
+  const P = { prep: aPrep, recall: aRecall, members: aMembers, classes: aClasses, proposals: aProposals, makeups: aMakeups, attendance: aAttendance, billing: aBilling, exams: aExams, board: aBoard, settings: aSettings }[S.admTab] || aMembers;
   if (old) { S.adm = old; P($('#apane')); }
   try { const d = await api('adminData'); if (my !== SEQ) return; cache.set('c_adm', d); if (old && JSON.stringify(d) === JSON.stringify(old)) return; S.adm = d; } catch (e) { if (!old) $('#apane').innerHTML = `<div class="g"><div class="empty">${esc(e.message)}</div></div>`; return; }
   if ($('.veil')) return;
   $('#atabs').innerHTML = tabsHtml(S.adm);
-  const P2 = { prep: aPrep, members: aMembers, classes: aClasses, proposals: aProposals, makeups: aMakeups, attendance: aAttendance, billing: aBilling, exams: aExams, board: aBoard, settings: aSettings }[S.admTab] || aMembers;
+  const P2 = { prep: aPrep, recall: old ? () => {} : aRecall, members: aMembers, classes: aClasses, proposals: aProposals, makeups: aMakeups, attendance: aAttendance, billing: aBilling, exams: aExams, board: aBoard, settings: aSettings }[S.admTab] || aMembers;
   P2($('#apane'));
 }
 const reloadAdm = async () => { S.adm = await api('adminData'); cache.set('c_adm', S.adm); vAdmin(S.admTab); };
 const memberOpts = sel => opt(S.adm.members.filter(m => m.status !== '탈퇴').map(m => [m.id, `${m.name} (${m.label})`]), sel);
 
+const sibs = m => m && m.family && S.adm ? S.adm.members.filter(x => x.family === m.family && x.id !== m.id) : [];
 function aMembers(el) {
   const ms = S.adm.members;
   el.innerHTML = `<div class="hd">회원 ${ms.length}명<span class="sp"></span><small style="color:var(--mut);font-weight:500;font-size:13px">매년 1월 1일 자동 진급</small><button class="btn sm" id="add">+ 회원 추가</button></div>
   <div class="g scroll"><table class="lst"><thead><tr><th>이름</th><th>학교·학년</th><th>아이디</th><th>비밀번호</th><th>학부모 연락처</th><th>상태</th></tr></thead><tbody>
-  ${ms.map((m, i) => `<tr data-i="${i}" style="cursor:pointer"><td><b>${esc(m.name)}</b>${m.memo ? `<br><small style="color:var(--mut)">${esc(m.memo.slice(0, 30))}</small>` : ''}</td><td>${esc(m.label)} <small style="color:var(--mut)">${esc(m.level)}</small></td><td>${esc(m.id)}</td><td class="num"><b>${esc(m.pin)}</b></td><td>${esc(m.phone)}</td><td>${esc(m.status || '재원')}</td></tr>`).join('') || '<tr><td colspan="6"><div class="empty">아직 회원이 없어요. ‘회원 추가’로 시작하세요.</div></td></tr>'}
+  ${ms.map((m, i) => `<tr data-i="${i}" style="cursor:pointer"><td><b>${esc(m.name)}</b>${sibs(m).length ? ` <span class="pill sib">형제 ${esc(sibs(m).map(x => x.name).join('·'))}</span>` : ''}${m.memo ? `<br><small style="color:var(--mut)">${esc(m.memo.slice(0, 30))}</small>` : ''}</td><td>${esc(m.label)} <small style="color:var(--mut)">${esc(m.level)}</small></td><td>${esc(m.id)}</td><td class="num"><b>${esc(m.pin)}</b></td><td>${esc(m.phone)}</td><td>${esc(m.status || '재원')}</td></tr>`).join('') || '<tr><td colspan="6"><div class="empty">아직 회원이 없어요. ‘회원 추가’로 시작하세요.</div></td></tr>'}
   </tbody></table></div><p class="foot">비밀번호(4자리)는 태블릿 등원 번호와 같아요. 비워 두고 저장하면 겹치지 않게 자동으로 만들어져요.<br>학년은 매년 1월 1일에 한 학년씩 올라가요. 초6·중3은 다음 학교급 1학년이 되면서 학교 이름이 비워지니, 새 학교를 넣어 주세요.</p>`;
   $('#add', el).onclick = () => memberForm();
   $('tbody', el).onclick = e => { const tr = e.target.closest('[data-i]'); if (tr) memberForm(ms[+tr.dataset.i]); };
@@ -992,11 +1177,12 @@ function memberForm(m) {
       <div class="r"><label for="f-phone">학부모 연락처</label><input id="f-phone" type="tel" value="${esc(m.phone || '')}" placeholder="010-0000-0000"></div>
       <div class="r"><label for="f-pub">교과서 출판사</label><input id="f-pub" value="${esc(m.publisher || '')}" placeholder="예: 비상, 천재(박)"></div>
       <div class="r"><label for="f-status">상태</label><select id="f-status">${opt([['재원', '재원'], ['휴원', '휴원'], ['탈퇴', '퇴원']], m.status || '재원')}</select></div>
+      <div class="r"><label for="f-sib">형제·자매</label><select id="f-sib">${opt([['', '없음']].concat(S.adm.members.filter(x => x.id !== m.id && x.status !== '탈퇴').map(x => [x.id, x.name + ' · ' + x.label])), (sibs(m)[0] || {}).id || '')}</select></div>
       <div class="r col"><label for="f-memo">메모</label><textarea id="f-memo">${esc(m.memo || '')}</textarea></div>
     </div>
     ${isNew ? '' : '<button class="btn danger" id="f-del" style="margin-top:16px">회원 삭제</button>'}`,
     { save: async v => {
-      const r = await api('memberSave', { orig: isNew ? '' : m.id, id: $('#f-id', v).value.trim(), pin: $('#f-pin', v).value.trim(), name: $('#f-name', v).value, level: $('#f-level', v).value, school: $('#f-school', v).value, grade: $('#f-grade', v).value, phone: $('#f-phone', v).value, publisher: $('#f-pub', v).value, status: $('#f-status', v).value, memo: $('#f-memo', v).value });
+      const r = await api('memberSave', { orig: isNew ? '' : m.id, id: $('#f-id', v).value.trim(), pin: $('#f-pin', v).value.trim(), name: $('#f-name', v).value, level: $('#f-level', v).value, school: $('#f-school', v).value, grade: $('#f-grade', v).value, phone: $('#f-phone', v).value, publisher: $('#f-pub', v).value, status: $('#f-status', v).value, memo: $('#f-memo', v).value, sib: $('#f-sib', v).value });
       toast(`저장했어요 · 아이디 ${r.id} / 비밀번호 ${r.pin}`); reloadAdm();
     } });
   const del = $('#f-del', s.el);
@@ -1187,6 +1373,7 @@ async function route() {
   ({ home: vHome, progress: vProgress, plan: vPlan, notes: vNotes, rules: vRules, login: vLogin, propose: vPropose, my: vMy, board: vBoard, admin: () => vAdmin(sub) }[r] || vHome)();
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-goto-books]')) S.goBooks = true; });
+document.addEventListener('click', e => { const b = e.target.closest('button.btn, .chip'); if (!b) return; setTimeout(() => { if (NET.n > 0 && document.contains(b) && b.disabled) { b.classList.add('busy'); const off = () => { if (NET.n === 0) b.classList.remove('busy'); else setTimeout(off, 150); }; setTimeout(off, 150); } }, 0); }, true);
 addEventListener('hashchange', route);
 route();
 })();

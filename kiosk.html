@@ -50,6 +50,20 @@ body{min-height:100svh;display:flex;flex-direction:column;user-select:none;-webk
 .cf .row button{height:64px;border-radius:18px;border:0;font-size:22px;font-weight:800;cursor:pointer}
 .yes{background:var(--tint);color:#fff}.no{background:var(--fill)}
 .reg .g{text-align:left}
+.face.nm{display:grid;place-items:center;background:var(--nF);color:var(--nI);font-size:26px;font-weight:800;letter-spacing:-.03em;padding:8px;line-height:1.1;word-break:keep-all;object-fit:cover}
+img.face{object-fit:cover}
+.rc h2{margin:2px 0 6px;font-size:28px;letter-spacing:-.03em}
+.rc p{margin:0 0 18px;color:var(--mut);font-size:16px;line-height:1.45}
+.cam{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;height:150px;border-radius:28px;background:var(--wF);color:var(--wI);font-size:30px;font-weight:800;cursor:pointer;position:relative;transition:transform .12s}
+.cam:active{transform:scale(.97)}.cam svg{width:46px;height:46px;stroke:currentColor;stroke-width:2.2;fill:none}
+.cam small{font-size:15px;font-weight:600;opacity:.8}
+.cam input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.pages{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:16px 0 4px;min-height:0}
+.pages div{position:relative}.pages img{width:74px;height:96px;object-fit:cover;border-radius:10px;box-shadow:0 4px 14px rgba(0,0,0,.12);display:block}
+.pages b{position:absolute;top:-8px;right:-8px;width:26px;height:26px;border-radius:50%;background:var(--ink);color:var(--solid);font-size:14px;display:grid;place-items:center}
+.pages button{position:absolute;bottom:-8px;left:50%;transform:translateX(-50%);border:0;background:var(--solid);border-radius:12px;font-size:13px;padding:3px 8px;box-shadow:0 2px 8px rgba(0,0,0,.15);cursor:pointer}
+.go{width:100%;height:68px;border-radius:20px;border:0;background:var(--tint);color:#fff;font-size:22px;font-weight:800;cursor:pointer;margin-top:16px}
+.rc .note{font-size:15px;color:var(--green);font-weight:700;margin:-8px 0 14px}
 @media(max-height:760px){.pad button{height:64px}.face{width:84px;height:84px;margin-top:-64px}.card{padding:22px}}
 </style>
 </head>
@@ -60,7 +74,7 @@ body{min-height:100svh;display:flex;flex-direction:column;user-select:none;-webk
 <script>
 {
 const CFG = window.SAEM || { api: '' };
-const $ = s => document.querySelector(s), esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)], esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ls = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
 let kiosk = ls.get('saem_kiosk'), pin = '', idle = null, who = null;
 async function api(action, data) {
@@ -74,6 +88,36 @@ const tick = () => { const d = nowKST(); const W = '일월화수목금토'[d.get
 tick(); setInterval(tick, 10000);
 const resetSoon = (ms = 25000) => { clearTimeout(idle); idle = setTimeout(home, ms); };
 const face = '<img class="face" src="assets/face-round.png" alt="">';
+/* 학생 얼굴: 마이페이지에서 올린 사진, 없으면 이름 동그라미 */
+const myFace = () => who && who.photo ? `<img class="face" src="${who.photo}" alt="">` : `<div class="face nm" aria-hidden="true">${esc(who ? who.name : '')}</div>`;
+/* 효과음 (8비트): 등원 = 로시니 「윌리엄 텔 서곡」, 하원 = 베토벤 「엘리제를 위하여」, 백지 올림 = 띠링. 모두 저작권이 끝난 곡 */
+let AC = null;
+const unlock = () => { try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); } catch (e) {} };
+document.addEventListener('pointerdown', unlock, { passive: true });
+const NOTE = n => { const m = n.match(/^([A-G])(#?)(\d)$/), i = { C: -9, D: -7, E: -5, F: -4, G: -2, A: 0, B: 2 }[m[1]] + (m[2] ? 1 : 0); return 440 * Math.pow(2, (i + (+m[3] - 4) * 12) / 12); };
+const SONG = {
+  in: [.2, [['G4', .5], ['G4', .5], ['G4', 1], ['G4', .5], ['G4', .5], ['G4', 1], ['G4', .5], ['G4', .5], ['C5', 1], ['D5', 1], ['E5', 2]]],
+  out: [.17, [['E5', 1], ['D#5', 1], ['E5', 1], ['D#5', 1], ['E5', 1], ['B4', 1], ['D5', 1], ['C5', 1], ['A4', 3]]],
+  recall: [.075, [['G5', 1], ['B5', 1], ['D6', 1], ['G6', 3]]],
+  bad: [.12, [['A3', 1], ['F3', 1.5]]]
+};
+function chime(kind, delay = 0) {
+  try {
+    unlock(); if (!AC || !SONG[kind]) return 0;
+    const [q, notes] = SONG[kind]; let t = AC.currentTime + .03 + delay;
+    notes.forEach(([n, d]) => {
+      const len = d * q;
+      if (n) {
+        const o = AC.createOscillator(), g = AC.createGain();
+        o.type = 'square'; o.frequency.setValueAtTime(NOTE(n), t);
+        g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.08, t + .01); g.gain.exponentialRampToValueAtTime(.0001, t + Math.max(.06, len * .92));
+        o.connect(g).connect(AC.destination); o.start(t); o.stop(t + len);
+      }
+      t += len;
+    });
+    return notes.reduce((a, x) => a + x[1], 0) * q;   // 길이(초)
+  } catch (e) { return 0; }
+}
 
 function home(msg) {
   clearTimeout(idle); pin = ''; who = null; document.querySelector('.cf')?.remove();
@@ -96,14 +140,14 @@ async function lookup() {
   try { who = await api('kioskLookup', { kiosk, pin }); choose(); }
   catch (e) {
     if (/등록되지/.test(e.message)) { kiosk = null; ls.set('saem_kiosk', ''); return register(e.message); }
-    $('#say').textContent = e.message; $('#dots').classList.add('bad'); setTimeout(() => { pin = ''; dots(); $('#dots')?.classList.remove('bad'); }, 500);
+    chime('bad'); $('#say').textContent = e.message; $('#dots').classList.add('bad'); setTimeout(() => { pin = ''; dots(); $('#dots')?.classList.remove('bad'); }, 500);
   }
 }
 function choose() {
   resetSoon();
   const st = who.out ? `오늘 ${who.in} 등원 · ${who.out} 하원했어요` : who.in ? `오늘 ${who.in}에 등원했어요` : '오늘 아직 등원 전이에요';
   const sug = who.in && !who.out ? 'out' : 'in';
-  $('#card').innerHTML = `${face}<div class="who">${esc(who.name)}<small>${esc(who.label)}</small></div><div class="state">${esc(st)}</div>
+  $('#card').innerHTML = `${myFace()}<div class="who">${esc(who.name)}<small>${esc(who.label)}</small></div><div class="state">${esc(st)}</div>
     <div class="big2"><button class="b-in ${sug === 'in' ? 'sug' : 'dim'}" data-k="in">등원<small>들어왔어요</small></button><button class="b-out ${sug === 'out' ? 'sug' : 'dim'}" data-k="out">하원<small>집에 가요</small></button></div>
     <button class="back" id="back">내 번호가 아니에요</button>`;
   $('#back').onclick = () => home();
@@ -133,7 +177,7 @@ function confirmMark(kind) {
     // 바로 완료 화면을 보여 주고, 저장은 뒤에서 (실패하면 3번까지 다시 시도)
     const d = nowKST(), t = String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0');
     const name = who.name, p = pin;
-    cf.remove(); done({ kind, time: t });
+    cf.remove(); if (kind === 'out') recallStep({ kind, time: t }); else done({ kind, time: t });
     (async () => {
       for (let i = 0; i < 3; i++) {
         try { await api('kioskMark', { kiosk, pin: p, kind }); return; }
@@ -143,10 +187,78 @@ function confirmMark(kind) {
     })();
   };
 }
-function done(r) {
+
+/* ── 백지 복습: 하원하면 오늘 배운 것을 적은 종이를 찍어 올려요 ── */
+function shrink(file, max, q) {
+  return new Promise((res, rej) => {
+    const u = URL.createObjectURL(file), im = new Image();
+    im.onload = () => {
+      const k = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight)), w = Math.round(im.naturalWidth * k), h = Math.round(im.naturalHeight * k);
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.drawImage(im, 0, 0, w, h);
+      URL.revokeObjectURL(u); res(c);
+    };
+    im.onerror = () => { URL.revokeObjectURL(u); rej(new Error('사진을 읽지 못했어요. 다시 찍어 주세요.')); };
+    im.src = u;
+  });
+}
+async function prepPage(file) {
+  const big = await shrink(file, 1600, 0);
+  const data = big.toDataURL('image/jpeg', .72);
+  let thumb = '', side = 360;
+  for (const q of [.6, .45, .35]) {
+    const t = document.createElement('canvas'), k = Math.min(1, side / Math.max(big.width, big.height));
+    t.width = Math.round(big.width * k); t.height = Math.round(big.height * k);
+    t.getContext('2d').drawImage(big, 0, 0, t.width, t.height);
+    thumb = t.toDataURL('image/jpeg', q); if (thumb.length < 44000) break; side = 280;
+  }
+  return { data: data.split(',')[1], thumb };
+}
+function recallStep(r) {
+  const pages = [], name = who.name, p = pin, before = who.recall || 0;
+  let sent = false;
+  const finish = () => {
+    if (sent) return; sent = true; clearTimeout(idle);
+    done(r, pages.length);
+    if (!pages.length) return;
+    (async () => {
+      for (const pg of pages) {
+        let ok = false;
+        for (let i = 0; i < 3 && !ok; i++) {
+          try { await api('kioskRecall', { kiosk, pin: p, data: pg.data, thumb: pg.thumb }); ok = true; }
+          catch (x) { if (/등원 기록|번호|6장|커요/.test(x.message)) { alertFail(name, '백지 사진: ' + x.message); return; } await new Promise(z => setTimeout(z, 1500 * (i + 1))); }
+        }
+        if (!ok) { alertFail(name, '인터넷 연결 문제로 백지 사진을 올리지 못했어요.'); return; }
+      }
+    })();
+  };
+  const draw = (busy) => {
+    clearTimeout(idle); idle = setTimeout(finish, pages.length ? 60000 : 90000);
+    $('#card').innerHTML = `<div class="rc">${myFace()}<h2>오늘 배운 것, 찍어서 올려요</h2>
+      <p>백지에 적은 종이를 화면에 꽉 차게 찍어요.<br>부모님이 마이페이지에서 날짜별로 볼 수 있어요.</p>
+      ${before ? `<div class="note">오늘 이미 ${before}장 올렸어요</div>` : ''}
+      <label class="cam">${busy ? '<span>준비하는 중…</span>' : `<svg viewBox="0 0 24 24"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h2l1.5-2h6l1.5 2h2A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="12.5" r="3.6"/></svg>${pages.length ? '한 장 더 찍기' : '찍기'}<small>${pages.length ? '뒷면이나 다음 장이 있으면' : '카메라가 열려요'}</small>`}
+        ${busy || pages.length + before >= 6 ? '' : '<input type="file" accept="image/*" capture="environment" id="camin" aria-label="백지 사진 찍기">'}</label>
+      <div class="pages">${pages.map((g, i) => `<div><img src="${g.thumb}" alt="${i + 1}번째 장"><b>${i + 1}</b><button data-rm="${i}">빼기</button></div>`).join('')}</div>
+      ${pages.length ? `<button class="go" id="rcgo">다 찍었어요 · ${pages.length}장 올리기</button>` : `<button class="back" id="rcskip">오늘은 백지를 안 썼어요</button>`}</div>`;
+    const ci = $('#camin');
+    if (ci) ci.onchange = async () => {
+      const f = ci.files && ci.files[0]; if (!f) return;
+      draw(true);
+      try { pages.push(await prepPage(f)); } catch (x) { chime('bad'); }
+      draw();
+    };
+    $$('[data-rm]').forEach(b => b.onclick = e => { e.preventDefault(); pages.splice(+b.dataset.rm, 1); draw(); });
+    const go = $('#rcgo'); if (go) go.onclick = finish;
+    const sk = $('#rcskip'); if (sk) sk.onclick = finish;
+  };
+  draw();
+}
+function done(r, pages) {
   const label = r.kind === 'in' ? '등원' : '하원';
-  $('#card').innerHTML = `<div class="ok"><svg viewBox="0 0 50 50"><path d="M13 26l8 8 16-18"/></svg></div><div class="who">${esc(who.name)}</div><div class="say">${r.time} ${label}${r.already ? '(이미 기록됨)' : ''} ${r.kind === 'in' ? '— 오늘도 힘내요!' : '— 수고했어요, 조심히 가요!'}</div>`;
-  resetSoon(3500);
+  if (pages) chime('out', chime('recall') + .1); else chime(r.kind);   // 백지를 올린 날은 띠링 → 하원 곡
+  $('#card').innerHTML = `${myFace()}<div class="ok" style="margin-top:-10px;width:64px;height:64px"><svg viewBox="0 0 50 50" style="width:34px;height:34px"><path d="M13 26l8 8 16-18"/></svg></div><div class="who">${esc(who.name)}</div><div class="say">${r.time} ${label}${r.already ? '(이미 기록됨)' : ''} ${r.kind === 'in' ? '— 오늘도 힘내요!' : '— 수고했어요, 조심히 가요!'}</div>${pages ? `<div class="state" style="margin:0;color:var(--green);font-weight:700">백지 ${pages}장, 부모님께 보냈어요 ✓</div>` : ''}`;
+  resetSoon(pages ? 5000 : 4000);
 }
 function alertFail(name, msg) {
   const cf = document.createElement('div'); cf.className = 'cf';
