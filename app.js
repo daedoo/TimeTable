@@ -1424,4 +1424,19 @@ document.addEventListener('click', e => { if (e.target.closest('[data-goto-books
 document.addEventListener('click', e => { const b = e.target.closest('button.btn, .chip'); if (!b) return; setTimeout(() => { if (NET.n > 0 && document.contains(b) && b.disabled) { b.classList.add('busy'); const off = () => { if (NET.n === 0) b.classList.remove('busy'); else setTimeout(off, 150); }; setTimeout(off, 150); } }, 0); }, true);
 addEventListener('hashchange', route);
 route();
+/* 새 버전 자동 반영: 서버의 index.html에 적힌 app.js 버전이 지금 것과 다르면 새로고침 (입력 중인 창이 열려 있으면 닫힌 뒤에) */
+(() => {
+  const mine = ((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=([^&]+)/);
+  if (!mine) return;
+  let latest = null, busy = false;
+  const apply = () => { if (latest && latest !== mine[1] && !document.querySelector('.veil') && sessionStorage.getItem('saem_rl') !== latest) { sessionStorage.setItem('saem_rl', latest); location.reload(); } };
+  const check = async () => {
+    if (busy) return; busy = true;
+    try { const t = await (await fetch('index.html?_=' + Date.now(), { cache: 'no-store' })).text(); const m = t.match(/app\.js\?v=([^"&]+)/); if (m) latest = m[1]; apply(); } catch (e) {}
+    busy = false;
+  };
+  setTimeout(check, 4000); setInterval(check, 20 * 60 * 1000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+  addEventListener('hashchange', apply);
+})();
 })();

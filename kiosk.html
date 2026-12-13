@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#f4f1fa">
 <title>등원 · 하원 | 샘이 깊은 국어</title>
 <link rel="icon" href="assets/favicon.png"><link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-<link rel="stylesheet" href="app.css?v=20261213b">
+<link rel="stylesheet" href="app.css?v=20261213c">
 <style>
 body{min-height:100svh;display:flex;flex-direction:column;user-select:none;-webkit-user-select:none;overflow:hidden}
 .k-top{display:flex;align-items:center;justify-content:space-between;padding:calc(18px + env(safe-area-inset-top)) 28px 0}
@@ -87,6 +87,15 @@ const tick = () => { const d = nowKST(); const W = '일월화수목금토'[d.get
   $('#clock').innerHTML = `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}<small>${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 ${W}요일</small>`; };
 tick(); setInterval(tick, 10000);
 const resetSoon = (ms = 25000) => { clearTimeout(idle); idle = setTimeout(home, ms); };
+/* 새 버전 자동 반영: 하루 종일 켜 두는 태블릿이라 10분마다 확인하고, 아무도 안 쓰는 첫 화면일 때만 새로고침 */
+(() => {
+  const mine = ((document.querySelector('link[href*="app.css"]') || {}).href || '').match(/[?&]v=([^&]+)/);
+  if (!mine) return;
+  setInterval(async () => {
+    if (who || pin) return;
+    try { const t = await (await fetch('kiosk.html?_=' + Date.now(), { cache: 'no-store' })).text(); const m = t.match(/app\.css\?v=([^"&]+)/); if (m && m[1] !== mine[1] && !who && !pin) location.reload(); } catch (e) {}
+  }, 10 * 60 * 1000);
+})();
 const face = '<img class="face" src="assets/face-round.png" alt="">';
 /* 학생 얼굴: 마이페이지에서 올린 사진, 없으면 이름 동그라미 */
 const myFace = () => who && who.photo ? `<img class="face" src="${who.photo}" alt="">` : `<div class="face nm" aria-hidden="true">${esc(who ? who.name : '')}</div>`;
