@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#f4f1fa">
 <title>등원 · 하원 | 샘이 깊은 국어</title>
 <link rel="icon" href="assets/favicon.png"><link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-<link rel="stylesheet" href="app.css?v=20261213c">
+<link rel="stylesheet" href="app.css?v=20261213e">
 <style>
 body{min-height:100svh;display:flex;flex-direction:column;user-select:none;-webkit-user-select:none;overflow:hidden}
 .k-top{display:flex;align-items:center;justify-content:space-between;padding:calc(18px + env(safe-area-inset-top)) 28px 0}
@@ -77,6 +77,7 @@ const CFG = window.SAEM || { api: '' };
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)], esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ls = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
 let kiosk = ls.get('saem_kiosk'), pin = '', idle = null, who = null;
+const XMAS = (() => { const t = new Date(), m = t.getMonth(), d = t.getDate(); return (m === 10 && d >= 15) || m === 11 || m === 0 || (m === 1 && d <= 1); })();   // 크리스마스 시즌 11/15~2/1: 눈 + 캐럴
 async function api(action, data) {
   if (!CFG.api) throw new Error('서버가 아직 연결되지 않았어요.');
   const r = await fetch(CFG.api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action, ...data }) });
@@ -87,6 +88,20 @@ const tick = () => { const d = nowKST(); const W = '일월화수목금토'[d.get
   $('#clock').innerHTML = `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}<small>${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 ${W}요일</small>`; };
 tick(); setInterval(tick, 10000);
 const resetSoon = (ms = 25000) => { clearTimeout(idle); idle = setTimeout(home, ms); };
+/* 크리스마스 시즌: 잔잔한 눈 */
+if (XMAS) {
+  document.body.classList.add('xmas');
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const c = document.createElement('canvas'); c.id = 'snow'; c.setAttribute('aria-hidden', 'true'); document.body.prepend(c);
+    const g = c.getContext('2d'); let W, H, F = [];
+    const flake = any => ({ x: Math.random() * W, y: any ? Math.random() * H : -10, r: Math.random() * 2 + 1, v: Math.random() * .4 + .3, s: Math.random() * 6.28, a: Math.random() * .45 + .35 });
+    const size = () => { W = c.width = innerWidth; H = c.height = innerHeight; const n = Math.round(Math.min(80, W * H / 14000)); while (F.length < n) F.push(flake(true)); F.length = n; };
+    const dark = matchMedia('(prefers-color-scheme: dark)'); let last = 0;
+    const tick = t => { requestAnimationFrame(tick); if (t - last < 33) return; last = t; g.clearRect(0, 0, W, H); const col = dark.matches ? '255,255,255' : '150,172,196';
+      F.forEach((f, i) => { f.y += f.v; f.s += .012; f.x += Math.sin(f.s) * .3; if (f.y > H + 6) F[i] = flake(false); g.beginPath(); g.arc(f.x, f.y, f.r, 0, 6.283); g.fillStyle = `rgba(${col},${f.a})`; g.fill(); }); };
+    size(); addEventListener('resize', size); requestAnimationFrame(tick);
+  }
+}
 /* 새 버전 자동 반영: 하루 종일 켜 두는 태블릿이라 10분마다 확인하고, 아무도 안 쓰는 첫 화면일 때만 새로고침 */
 (() => {
   const mine = ((document.querySelector('link[href*="app.css"]') || {}).href || '').match(/[?&]v=([^&]+)/);
@@ -110,6 +125,12 @@ const SONG = {
   recall: [.075, [['G5', 1], ['B5', 1], ['D6', 1], ['G6', 3]]],
   bad: [.12, [['A3', 1], ['F3', 1.5]]]
 };
+/* 크리스마스 시즌(11/15~2/1)에는 캐럴 (모두 저작권이 끝난 곡): 등원 = 「기쁘다 구주 오셨네」, 하원 = 「고요한 밤 거룩한 밤」, 백지 = 썰매 방울 */
+if (XMAS) Object.assign(SONG, {
+  in: [.26, [['C6', 1], ['B5', .75], ['A5', .25], ['G5', 1.5], ['F5', .5], ['E5', 1], ['D5', 1], ['C5', 2]]],
+  out: [.3, [['G5', 1.5], ['A5', .5], ['G5', 1], ['E5', 3], ['G5', 1.5], ['A5', .5], ['G5', 1], ['E5', 3]]],
+  recall: [.06, [['E6', 1], ['G6', 1], ['C7', 1], ['G6', 1], ['C7', 1], ['E7', 3]]]
+});
 function chime(kind, delay = 0) {
   try {
     unlock(); if (!AC || !SONG[kind]) return 0;

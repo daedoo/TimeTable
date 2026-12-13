@@ -928,7 +928,7 @@ function drawHome() {
   const tt = S.tt, isM = S.role === 'member', writeOpen = tt.today >= tt.settings.writingOpen;
   const focusOn = !!$('#fseg [data-v="me"][aria-pressed="true"]');
   $('#view').innerHTML = `
-    ${isM ? kidBar() : ''}<div class="hero"><img src="assets/face-round.png" alt="최진영 소장 캐릭터"><div class="bubble">${isM ? `<b>${esc(S.me.profile.label)}</b> ${esc(S.me.profile.name)} 학생, 반가워요!` : '샘이 깊은 국어의 이번 주 시간표예요.'}</div></div>
+    ${isM ? kidBar() : ''}${XMAS ? XCARD : ''}<div class="hero"><span class="hface"><img src="assets/face-round.png" alt="최진영 소장 캐릭터">${XMAS ? HAT : ''}</span><div class="bubble">${isM ? `<b>${esc(S.me.profile.label)}</b> ${esc(S.me.profile.name)} 학생, 반가워요!` : '샘이 깊은 국어의 이번 주 시간표예요.'}</div></div>
     ${isM ? recallNudge() + buyNote(S.me.profile) + noteNudge() : ''}
     <div class="notice t-w" style="margin-top:16px">✎ 수행평가 대비 글쓰기 — 국어 교과 수행평가만 준비해요. ${writeOpen ? '지금 신청할 수 있어요.' : esc(+tt.settings.writingOpen.slice(5, 7) + '월 ' + +tt.settings.writingOpen.slice(8, 10) + '일부터 신청 · 학기 중에만 운영')}</div>
     <h2 class="hd">시간표<span class="sp"></span></h2>
@@ -1131,20 +1131,33 @@ async function postDel(p, done) {
   try { await api('postDelete', { pid: p.pid }); toast('지웠어요'); done && done(); return true; } catch (x) { toast(x.message); return false; }
 }
 
+/* 자료실 이용 안내: 처음 들어올 때 한 번, 그 뒤로는 ‘이용 안내’를 누르면 */
+function boardGuide() {
+  const s = sheet('자료실 이용 안내', `<div class="guide">
+    <p>자료실의 학습지와 웹 앱은 <b>샘이 깊은 국어 친구들</b>을 위해 준비한 자료예요.</p>
+    <p>링크가 바깥으로 많이 퍼지면 서버가 느려져서, 정작 우리 친구들이 쓸 때 불편해질 수 있어요. 링크는 우리 교습소 안에서만 나눠 주시면 고맙겠어요.</p>
+    <p>국어 공부할 시간을 조금이라도 더 넉넉하게 만들어 드리고 싶어서, 역사·사회·한문 같은 다른 과목 자료도 함께 무료로 드려요.</p>
+    <p>이런 웹 앱이 있으면 좋겠다 싶은 게 있으면 언제든 편하게 말씀해 주세요. 함께 만들어 볼게요.</p></div>
+    <button class="btn" id="bg-ok" style="width:100%;margin-top:16px">알겠어요</button>`);
+  store.set('saem_bguide', '1');
+  $('#bg-ok', s.el).onclick = () => s.close();
+}
 async function vBoard() {
   if (!S.role) { location.hash = '#login'; return; }
   loading();
   const my = SEQ;
   let posts; try { posts = (await api('board')).posts; } catch (e) { return fail(e); }
   if (my !== SEQ) return;
-  const adm = S.role === 'admin', cat = S.bcat || '전체';
-  const cnt = c => posts.filter(p => c === '전체' || (p.cat || '국어') === c).length;
-  const list = posts.map((p, i) => ({ p, i })).filter(({ p }) => cat === '전체' || (p.cat || '국어') === cat);
-  $('#view').innerHTML = `<h1 class="lt">자료실</h1><p class="sub">시험지와 학습지를 내려받을 수 있어요.</p>${adm ? '<div style="display:flex;justify-content:flex-end;margin-top:8px"><button class="btn sm" id="padd">+ 글쓰기</button></div>' : ''}
-    <div class="chips" style="margin-top:12px">${['전체', ...BCATS].map(c => `<button class="chip" data-bc="${c}" aria-pressed="${c === cat}">${c}${cnt(c) ? ` <small class="bcn">${cnt(c)}</small>` : ''}</button>`).join('')}</div>
-    <div class="g" style="margin-top:12px">${list.length ? list.map(({ p, i }) => `<button class="r" data-i="${i}"><span class="l"><b>${esc(p.title)}</b><small>${cat === '전체' ? esc(p.cat || '국어') + ' · ' : ''}${esc(p.created.slice(0, 10))}${p.files.length ? ' · 첨부 ' + p.files.length : ''}${urlsOf(p.body).length ? ' · 링크 ' + urlsOf(p.body).length : ''}</small></span><span class="chev"></span></button>`).join('') : `<div class="empty">${cat === '전체' ? '아직 올라온 자료가 없어요.' : esc(cat) + ' 자료는 아직 없어요.'}</div>`}</div>`;
+  const adm = S.role === 'admin', cat = BCATS.includes(S.bcat) ? S.bcat : BCATS[0];
+  const cnt = c => posts.filter(p => (p.cat || '국어') === c).length;
+  const list = posts.map((p, i) => ({ p, i })).filter(({ p }) => (p.cat || '국어') === cat);
+  $('#view').innerHTML = `<h1 class="lt">자료실</h1><p class="sub">학습지와 학습용 웹 앱을 모아 두었어요. <button class="lnk" id="bguide">이용 안내</button></p>${adm ? '<div style="display:flex;justify-content:flex-end;margin-top:8px"><button class="btn sm" id="padd">+ 글쓰기</button></div>' : ''}
+    <div class="chips" style="margin-top:12px">${BCATS.map(c => `<button class="chip" data-bc="${c}" aria-pressed="${c === cat}">${c}${cnt(c) ? ` <small class="bcn">${cnt(c)}</small>` : ''}</button>`).join('')}</div>
+    <div class="g" style="margin-top:12px">${list.length ? list.map(({ p, i }) => `<button class="r" data-i="${i}"><span class="l"><b>${esc(p.title)}</b><small>${esc(p.created.slice(0, 10))}${p.files.length ? ' · 첨부 ' + p.files.length : ''}${urlsOf(p.body).length ? ' · 링크 ' + urlsOf(p.body).length : ''}</small></span><span class="chev"></span></button>`).join('') : `<div class="empty">${esc(cat)} 자료는 아직 없어요.</div>`}</div>`;
+  if (!adm && !store.get('saem_bguide')) boardGuide();
   $('#view').onclick = e => {
     const bc = e.target.closest('[data-bc]'); if (bc) { S.bcat = bc.dataset.bc; vBoard(); return; }
+    if (e.target.closest('#bguide')) { boardGuide(); return; }
     if (e.target.closest('#padd')) { postForm(null, vBoard); return; }
     const b = e.target.closest('[data-i]'); if (!b) return;
     const p = posts[+b.dataset.i], U = urlsOf(p.body);
@@ -1422,6 +1435,29 @@ async function route() {
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-goto-books]')) S.goBooks = true; });
 document.addEventListener('click', e => { const b = e.target.closest('button.btn, .chip'); if (!b) return; setTimeout(() => { if (NET.n > 0 && document.contains(b) && b.disabled) { b.classList.add('busy'); const off = () => { if (NET.n === 0) b.classList.remove('busy'); else setTimeout(off, 150); }; setTimeout(off, 150); } }, 0); }, true);
+/* ── 크리스마스 시즌: 11월 15일 ~ 2월 1일만 자동으로 (12월 26일부터는 새해 인사) ── */
+const XMAS = (() => { const t = new Date(), m = t.getMonth(), d = t.getDate(); return (m === 10 && d >= 15) || m === 11 || m === 0 || (m === 1 && d <= 1); })();
+const NEWYEAR = (() => { const t = new Date(); return (t.getMonth() === 11 && t.getDate() >= 26) || t.getMonth() < 2; })();
+const HAT = '<svg class="hat" viewBox="0 0 64 48" aria-hidden="true"><path d="M6 38 C14 14 34 2 52 10 C46 14 44 22 46 32 Z" fill="#c8323c"/><path d="M52 10 C46 14 44 22 46 32 L40 33 C39 22 43 13 52 10Z" fill="#a3242e"/><rect x="2" y="32" width="50" height="11" rx="5.5" fill="#fbf7f0"/><circle cx="55" cy="10" r="6" fill="#fbf7f0"/></svg>';
+const XCARD = `<div class="xcard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.2 6.3 6.6.2-5.3 4 1.9 6.4L12 15.6l-5.4 3.8 1.9-6.4-5.3-4 6.6-.2z" fill="#e2bd72"/></svg><span>${NEWYEAR ? '<b>Happy New Year</b><small>새해 복 많이 받으세요. 올해도 함께 즐겁게 공부해요.</small>' : '<b>Merry Christmas</b><small>포근하고 따뜻한 연말 보내세요.</small>'}</span></div>`;
+function snow() {
+  if (!XMAS || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const c = document.createElement('canvas'); c.id = 'snow'; c.setAttribute('aria-hidden', 'true'); document.body.prepend(c);
+  const g = c.getContext('2d'), dpr = Math.min(2, devicePixelRatio || 1); let W, H, F = [];
+  const size = () => { W = c.width = innerWidth * dpr; H = c.height = innerHeight * dpr; c.style.width = innerWidth + 'px'; c.style.height = innerHeight + 'px'; const n = Math.round(Math.min(70, innerWidth * innerHeight / 14000)); while (F.length < n) F.push(flake(true)); F.length = n; };
+  const flake = any => ({ x: Math.random() * W, y: any ? Math.random() * H : -10, r: (Math.random() * 1.6 + .8) * dpr, v: (Math.random() * .35 + .25) * dpr, s: Math.random() * 6.28, a: Math.random() * .45 + .35 });
+  const dark = matchMedia('(prefers-color-scheme: dark)');
+  let last = 0;
+  const tick = t => {
+    if (document.hidden) { requestAnimationFrame(tick); return; }
+    if (t - last < 33) { requestAnimationFrame(tick); return; } last = t;
+    g.clearRect(0, 0, W, H); const col = dark.matches ? '255,255,255' : '150,172,196';
+    F.forEach((f, i) => { f.y += f.v; f.s += .012; f.x += Math.sin(f.s) * .3 * dpr; if (f.y > H + 6) F[i] = flake(false); g.beginPath(); g.arc(f.x, f.y, f.r, 0, 6.283); g.fillStyle = `rgba(${col},${f.a})`; g.fill(); });
+    requestAnimationFrame(tick);
+  };
+  size(); addEventListener('resize', size); requestAnimationFrame(tick);
+}
+if (XMAS) { document.body.classList.add('xmas'); snow(); }
 addEventListener('hashchange', route);
 route();
 /* 새 버전 자동 반영: 서버의 index.html에 적힌 app.js 버전이 지금 것과 다르면 새로고침 (입력 중인 창이 열려 있으면 닫힌 뒤에) */
