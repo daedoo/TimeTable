@@ -438,3 +438,39 @@ body.xmas .tab a.due::after{background:#fff;box-shadow:0 0 0 2.5px #f3d995,0 0 8
 @media(prefers-reduced-motion:reduce){.tab a.due::after{animation:none}}
 .me-chip.out{border:0;font:inherit;font-size:14px;font-weight:700;color:var(--mut);cursor:pointer;margin-left:6px}
 @media(max-width:420px){.me-chip.out{padding:0 10px!important;font-size:13px;margin-left:4px}.me-chip.adm span{display:none}.me-chip.adm{padding-right:3px}}
+
+/* 우리 학교 자료 */
+.mysch{margin-top:14px}.mysch .g{box-shadow:0 0 0 2px var(--tint),0 6px 22px rgba(0,112,74,.12)}
+/* 월별 리포트 */
+.rph{display:flex;align-items:center;gap:14px;background:var(--brand);color:#f2f0eb;border-radius:18px;padding:16px 18px;margin:4px 0 12px}
+.rph span{flex:1}.rph small{display:block;font-size:13px;color:#d4e9e2;letter-spacing:.02em}.rph b{display:block;font-size:24px;letter-spacing:-.03em}.rph i{font-style:normal;font-size:14px;opacity:.85}
+.rph img{width:58px;height:58px;border-radius:50%}
+body.xmas .rph{background:linear-gradient(160deg,#b3122e,#7d1424)}
+.rpc{grid-template-columns:repeat(2,minmax(0,1fr))!important}.rpc .n small{font-size:14px;font-weight:600;color:var(--mut);margin-left:2px}
+@media(min-width:620px){.rpc{grid-template-columns:repeat(4,minmax(0,1fr))!important}}
+.rpcm{padding:14px 18px}.rpcm p{margin:0;font-size:16px;line-height:1.65}.rpcm small{display:block;text-align:right;color:var(--mut);margin-top:8px}
+.rpdots{display:flex;flex-wrap:wrap;gap:8px;padding:12px 14px}
+.rpdots span{display:flex;flex-direction:column;align-items:center;min-width:38px;padding:6px 4px;border-radius:10px;background:var(--fill);font-size:12px;color:#f5a623}
+.rpdots b{color:var(--ink);font-size:14px}
+@media print{body.printing *{visibility:hidden!important}body.printing #rpt,body.printing #rpt *{visibility:visible!important}
+body.printing #rpt{position:absolute;left:0;top:0;width:100%}body.printing #snow,body.printing .tab,body.printing .info,body.printing .nav{display:none!important}
+body.printing .g{box-shadow:none;border:1px solid #ddd}}
+/* 납부 상태 */
+.paid{margin:10px 0 12px;padding:12px 16px;border-radius:14px;background:#fff;box-shadow:0 0 0 1px var(--sep);font-size:15px;line-height:1.5}
+.paid.ok{background:#e6f2ec;box-shadow:none;color:#0b5a3c;font-weight:700}.paid small{display:block;font-weight:500;color:#2f6f55;font-size:13px}
+.paid.soft{background:#fbf3e4;box-shadow:none;color:#7a5520}
+.pill.ok{background:#d4e9e2;color:#0b5a3c}
+/* 상담 신청 */
+.hcta{display:inline-block;margin-top:16px;padding:11px 20px;border-radius:999px;background:#f2f0eb;color:var(--brand);font-weight:800;font-size:15px;text-decoration:none;transition:transform .14s}
+.hcta:active{transform:scale(.95)}
+body.xmas .hcta{background:#f3d995;color:#7d1424}
+.cdays{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}.cdays::-webkit-scrollbar{display:none}
+.cdays .chip{flex:none}.cdays small{opacity:.7;margin-left:2px}
+.csel{margin:10px 0 0;font-size:15px;color:var(--mut)}.csel b{color:var(--tint)}
+.cagree{display:flex;gap:10px;align-items:flex-start;margin:16px 4px 4px;font-size:14px;line-height:1.5;color:var(--mut)}
+.cagree input{width:20px;height:20px;flex:none;margin-top:1px;accent-color:var(--tint)}
+#c-err{color:var(--red);font-size:14px;min-height:1em;margin:6px 4px}
+/* 앱 설치 */
+.inst .r{gap:12px}.insti{width:44px;height:44px;border-radius:11px;flex:none}
+.insol{margin:4px 0 0;padding:0 0 0 22px;font-size:16px;line-height:1.7}.insol li{margin:6px 0}.insol .ico{display:inline-block;padding:0 6px;border-radius:6px;background:var(--fill)}
+.av0{background:#d4e9e2;color:#1e3932}
