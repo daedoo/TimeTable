@@ -49,12 +49,17 @@ function bookPlan(p) {
   const cur = rows.filter(r => r.i === q);
   const next = q + 1 < n ? rows.filter(r => r.i === q + 1) : NY ? NY.filter(r => qi(r[1]) === 0).map(([id, w, rg]) => ({ b: BK[id], w, rg, i: 0, nk })) : [];
   const lastMonth = mo === TM[q][1];                     // 다음 책을 준비할 때
-  return { k, pre, n, span, q, range, rows, cur, next, nk, NY, BK, lastMonth };
+  /* 앞으로 필요한 책 (지금 구간은 빼고) 최대 4권: 이번 학년 남은 구간 → 다음 학년 ①부터 */
+  const NTM = NY ? termMonths(NY) : [];
+  const upcoming = rows.filter(r => r.i > q).map(r => ({ ...r, mo: range(r.i), k }))
+    .concat(NY ? NY.map(([id, w, rg]) => ({ b: BK[id], w, rg, i: qi(w), nk, mo: tmLabel(NTM[qi(w)]), k: nk })) : [])
+    .filter(r => r.b).slice(0, 4);
+  return { k, pre, n, span, q, range, rows, cur, next, nk, NY, BK, lastMonth, upcoming };
 }
 /* 지금 사야 할 책: 이번 구간 책 + (구간 마지막 달이면) 다음 구간 책 — 산 책은 빼고 */
 function toBuy(p) {
   const P = bookPlan(p); if (!P || P.none) return null;
-  const now = P.cur.filter(r => r.b.u && !bought.has(r.b.id)), soon = P.lastMonth ? P.next.filter(r => r.b.u && !bought.has(r.b.id)) : [];
+  const now = [], soon = P.lastMonth ? P.next.filter(r => r.b.u && !bought.has(r.b.id)) : [];
   return now.length || soon.length ? { now, soon, P } : null;
 }
 const covImg = b => `<img data-cov="${esc(b.id)}" alt="" style="width:34px;height:46px;object-fit:cover;border-radius:4px;flex:none;background:var(--fill)${window.SAEM_COV && window.SAEM_COV[b.id] ? '' : ';visibility:hidden'}"${window.SAEM_COV && window.SAEM_COV[b.id] ? ` src="${window.SAEM_COV[b.id]}"` : ''}>`;
@@ -69,12 +74,16 @@ function myBooks(p) {
     return `<div class="r" style="gap:12px;align-items:flex-start">${covImg(b)}<span class="l"><b>${esc(r.w)} ${esc(b.n)}</b><small>${esc(r.rg || b.d)}${b.st && !b.u ? ' · ' + esc(b.st) : ''}</small>
       <span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px">${tag || ''}${url ? `<button class="pill ${has ? 'ok' : ''}" data-bt="${esc(b.id)}" style="border:0;cursor:pointer">${has ? '✓ 샀어요' : '샀어요?'}</button><a href="${url}" target="_blank" rel="noopener" style="color:var(--tint);font-size:14px;font-weight:600;margin-left:auto">예스24에서 구매 ›</a>` : ''}</span></span></div>`;
   };
-  const NOW = '<span class="pill no">지금 필요</span>', NEXT = '<span class="pill hold">다음에 준비</span>';
-  const nextIds = P.next.map(r => r.b.id);
-  const rows = P.rows.map(r => row(r, r.i === P.q ? NOW : P.q + 1 < P.n && nextIds.includes(r.b.id) ? NEXT : '')).join('');
-  const pre = P.q === P.n - 1 && P.NY ? `<p class="cap">예비 ${esc(P.nk)} · 내년 1월부터</p><div class="g">${P.next.map(r => row(r, NEXT)).join('')}</div>` : '';
-  return head + `<p class="cap">${P.pre ? '예비 ' : ''}${esc(P.k)} · ${P.span}개월에 한 권 (지금은 ${P.range(P.q)})</p><div class="g">${rows}</div>${pre}
-    <p class="foot">‘구매’를 누르면 예스24 상품 페이지가 열려요. 산 책은 ‘샀어요?’를 눌러 표시해 두면 알림이 사라져요.</p>`;
+  const NEXT = '<span class="pill hold">다음에 준비</span>';
+  const U = P.upcoming, first = U.length ? U[0].k + U[0].i : '';
+  if (!U.length) return head + '<div class="g"><div class="empty">앞으로 준비할 교재가 없어요.</div></div>';
+  let h = '', grp = null;
+  U.forEach(r => {
+    if (r.k !== grp) { if (grp !== null) h += '</div>'; grp = r.k; h += `<p class="cap">${r.nk ? `${esc(r.nk)} · 내년 1월부터` : `${esc(r.k)} · 올해 남은 교재`}</p><div class="g">`; }
+    h += row({ ...r, rg: r.mo + (r.rg ? ' · ' + r.rg : '') }, r.k + r.i === first ? NEXT : '');
+  });
+  return head + h + `</div>
+    <p class="foot">앞으로 쓸 교재를 순서대로 4권까지 보여 드려요. ‘구매’를 누르면 예스24 상품 페이지가 열리고, 산 책은 ‘샀어요?’를 눌러 두면 알림이 사라져요.</p>`;
 }
 function buyNote(p) {
   const T = toBuy(p); if (!T) return '';
@@ -473,10 +482,10 @@ function recallViewer(list, i, { admin, onChange } = {}) {
   let k = i;
   const s = sheet(`${list[0].date.slice(5).replace('-', '/')} (${list[0].day}) ${admin ? list[0].name + ' · ' : ''}백지 복습`, `<div class="rcv"><img id="rv-img" alt="백지 복습 사진"><div class="rcv-n"><button class="btn sm sec" id="rv-p" aria-label="이전 장">‹</button><span id="rv-c"></span><button class="btn sm sec" id="rv-n" aria-label="다음 장">›</button></div></div>
     <div class="g"><div class="r"><span class="l">기억도<small>${STARS.slice(1).map((t, j) => '★'.repeat(j + 1) + ' ' + t).join(' · ')}</small></span><span class="v" id="rv-st"></span></div></div>
-    ${admin ? '<p class="cap">기억도 매기기</p><div class="seg3" id="rv-set"></div><button class="btn danger" id="rv-del" style="margin-top:14px;background:var(--fill)">이 장 지우기</button>' : ''}`);
+    ${admin ? '<p class="cap">기억도 매기기</p><div class="seg3" id="rv-set"></div><div style="display:flex;gap:8px;margin-top:14px"><button class="btn sec" id="rv-re" style="flex:1">다시 찍어 바꾸기</button><button class="btn danger" id="rv-del" style="flex:1;background:var(--fill)">이 장 지우기</button></div><p class="foot">잘못 찍힌 사진은 ‘다시 찍어 바꾸기’로 새 사진으로 바꿔요. 날짜와 기억도는 그대로예요.</p>' : ''}`);
   const show = async () => {
     const x = list[k], img = $('#rv-img', s.el);
-    img.src = x.thumb; img.classList.add('lo');
+    if (x.thumb) img.src = x.thumb; else img.removeAttribute('src'); img.classList.add('lo');
     $('#rv-c', s.el).textContent = `${k + 1} / ${list.length}`;
     $('#rv-p', s.el).disabled = k === 0; $('#rv-n', s.el).disabled = k === list.length - 1;
     $('#rv-p', s.el).parentNode.style.display = list.length > 1 ? '' : 'none';
@@ -494,6 +503,12 @@ function recallViewer(list, i, { admin, onChange } = {}) {
       const b = e.target.closest('[data-st]'); if (!b) return; const n = +b.dataset.st, x = list[k];
       try { await api('recallStar', { id: x.id, date: x.date, stars: n }); list.forEach(y => y.stars = n); show(); onChange && onChange(); toast(n ? '기억도 ' + '★'.repeat(n) : '기억도를 지웠어요'); } catch (er) { toast(er.message); }
     };
+    $('#rv-re', s.el).onclick = async e => {
+      const f = await pickCam(); if (!f) return; const b = e.target, x = list[k];
+      b.disabled = true; b.textContent = '바꾸는 중…';
+      try { const ph = await shrinkPhoto(f); const r = await api('recallReplace', { rid: x.rid, ...ph }); x.thumb = r.thumb; onChange && onChange(); toast('사진을 바꿨어요'); show(); }
+      catch (er) { toast(er.message); } b.disabled = false; b.textContent = '다시 찍어 바꾸기';
+    };
     $('#rv-del', s.el).onclick = async () => {
       if (!await ask('이 장을 지울까요? 학부모 화면에서도 사라져요.', '지우기', true)) return;
       try { await api('recallDelete', { rid: list[k].rid }); list.splice(k, 1); onChange && onChange(); if (!list.length) return s.close(); k = Math.min(k, list.length - 1); show(); } catch (er) { toast(er.message); }
@@ -503,31 +518,41 @@ function recallViewer(list, i, { admin, onChange } = {}) {
   return s;
 }
 const byDate = items => { const g = {}; items.forEach(x => (g[x.date] = g[x.date] || []).push(x)); return Object.entries(g).sort((a, b) => a[0] < b[0] ? 1 : -1); };
-/* 마이페이지: 달별 백지 복습 */
+/* 사진 줄이기 (관리자가 다시 찍거나 대신 올릴 때): 원본 1600px, 미리보기 240px */
+function shrinkPhoto(file) {
+  return new Promise((res, rej) => {
+    const u = URL.createObjectURL(file), im = new Image();
+    im.onload = () => {
+      const cv = (max, q) => { const k = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', q); };
+      const data = cv(1600, .72).split(',')[1]; let thumb = cv(240, .55); if (thumb.length > 44000) thumb = cv(200, .4);
+      URL.revokeObjectURL(u); res({ data, thumb });
+    };
+    im.onerror = () => { URL.revokeObjectURL(u); rej(new Error('사진을 읽지 못했어요.')); };
+    im.src = u;
+  });
+}
+const pickCam = () => new Promise(res => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.capture = 'environment'; i.onchange = () => res(i.files && i.files[0]); i.click(); });
+/* 마이페이지: 최근 날짜부터 4일치씩, 미리보기는 그날 첫 장만 (나머지는 누르면 원본으로) */
 async function myRecall(box) {
-  let month = S.rcm || ym();
-  const draw = d => {
-    const att = new Set((S.me.attendance || []).filter(a => a.in && a.date.startsWith(month)).map(a => a.date));
-    const G = byDate(d.items), days = G.length, aDays = att.size;
-    const first = Object.keys(d.months || {}).sort()[0];
-    box.innerHTML = `<h2 class="hd">백지 복습<span class="sp"></span><button class="btn sm sec" data-rm="-1" aria-label="이전 달" ${first && month <= first ? 'disabled' : ''}>‹</button><span style="font-size:16px;font-variant-numeric:tabular-nums">${month.replace('-', '. ')}</span><button class="btn sm sec" data-rm="1" aria-label="다음 달" ${month >= ym() ? 'disabled' : ''}>›</button></h2>
-      <p class="foot" style="margin:-4px 4px 10px">수업이 끝나면 오늘 배운 것을 빈 종이에 모두 적어요. 하원할 때 찍어 올린 종이예요.</p>
-      ${aDays || days ? `<div class="rcsum"><b>${days}</b>일 적었어요<small>이 달 등원 ${aDays}일</small></div>` : ''}
-      <div class="g">${G.length ? G.map(([dt, L]) => `<div class="r rcrow"><span class="l"><b>${+dt.slice(5, 7)}/${+dt.slice(8)} (${esc(L[0].day)})</b><small>${L.length}장 · ${starHtml(L[0].stars)}</small></span><span class="rcth">${L.map((x, j) => `<button data-rd="${dt}" data-rj="${j}" aria-label="${j + 1}번째 장 크게 보기"><img src="${x.thumb}" alt=""></button>`).join('')}</span></div>`).join('')
-        : '<div class="empty">이 달에는 올린 백지가 없어요.</div>'}</div>`;
-    $$('[data-rm]', box).forEach(b => b.onclick = () => { month = S.rcm = shiftMonth(month, +b.dataset.rm); load(); });
-    $$('[data-rd]', box).forEach(b => b.onclick = () => { const L = G.find(g => g[0] === b.dataset.rd)[1]; recallViewer(L, +b.dataset.rj); });
+  let items = [], more = false, monthDays = 0;
+  const head = '<h2 class="hd">백지 복습</h2><p class="foot" style="margin:-4px 4px 10px">수업이 끝나면 오늘 배운 것을 빈 종이에 모두 적어요. 하원할 때 찍어 올린 종이예요.</p>';
+  const draw = () => {
+    const G = byDate(items), mo = ym(), aDays = new Set((S.me.attendance || []).filter(a => a.in && a.date.startsWith(mo)).map(a => a.date)).size;
+    box.innerHTML = head + (aDays || monthDays ? `<div class="rcsum"><b>${monthDays}</b>일 적었어요<small>이번 달 등원 ${aDays}일</small></div>` : '')
+      + `<div class="g">${G.length ? G.map(([dt, L]) => `<button class="r rcrow" data-rd="${dt}"><span class="rcth"><img src="${L[0].thumb}" alt="">${L.length > 1 ? `<i>${L.length}장</i>` : ''}</span><span class="l"><b>${+dt.slice(5, 7)}/${+dt.slice(8)} (${esc(L[0].day)})</b><small>${starHtml(L[0].stars)}${L[0].stars ? ' ' + STARS[L[0].stars] : ''}</small></span><span class="chev"></span></button>`).join('')
+        : '<div class="empty">아직 올린 백지가 없어요.</div>'}</div>${more ? '<button class="btn sec" id="rcmore" style="width:100%;margin-top:10px">지난 기록 더 보기</button>' : ''}`;
+    $$('[data-rd]', box).forEach(b => b.onclick = () => recallViewer(G.find(g => g[0] === b.dataset.rd)[1], 0));
+    const m = $('#rcmore', box); if (m) m.onclick = async () => { m.disabled = true; m.textContent = '불러오는 중…'; try { const d = await api('recall', { before: items[items.length - 1].date }); items = items.concat(d.items); more = d.more; draw(); } catch (e) { toast(e.message); m.disabled = false; m.textContent = '지난 기록 더 보기'; } };
   };
-  const load = async () => {
-    const key = 'c_rc_' + month, old = cache.get(key);
-    if (old) draw(old); else box.innerHTML = '<h2 class="hd">백지 복습</h2><div class="g"><div class="empty">불러오는 중…</div></div>';
-    try {
-      const d = await api('recall', { month }); cache.set(key, d);
-      if (!old || JSON.stringify(old) !== JSON.stringify(d)) draw(d);
-    } catch (e) { if (!old) box.innerHTML = `<h2 class="hd">백지 복습</h2><div class="g"><div class="empty">${/알 수 없는 요청/.test(e.message) ? '서버를 새 버전으로 배포하면 보여요.' : esc(e.message)}</div></div>`; }
-    if (S.me.recall && S.me.recall.last) { store.set('saem_seen_recall_' + S.me.profile.id, rcKey(S.me.recall)); chrome('my'); }
-  };
-  load();
+  const key = 'c_rc_' + S.me.profile.id, old = cache.get(key);
+  if (old) { ({ items, more, monthDays } = old); draw(); } else box.innerHTML = head + '<div class="g"><div class="empty">불러오는 중…</div></div>';
+  try {
+    const d = await api('recall', {}); if (!document.contains(box)) return;
+    const fresh = { items: d.items, more: d.more, monthDays: d.monthDays || 0 };
+    try { cache.set(key, fresh); } catch (e) {}
+    if (!old || JSON.stringify(old) !== JSON.stringify(fresh)) { ({ items, more, monthDays } = fresh); draw(); }
+  } catch (e) { if (!old) box.innerHTML = head + `<div class="g"><div class="empty">${/알 수 없는 요청/.test(e.message) ? '서버를 새 버전으로 배포하면 보여요.' : esc(e.message)}</div></div>`; }
+  if (S.me.recall && S.me.recall.last) { store.set('saem_seen_recall_' + S.me.profile.id, rcKey(S.me.recall)); chrome('my'); }
 }
 /* 관리자: 날짜별로 학생들 백지 보고 기억도 매기기 */
 async function aRecall(el) {
@@ -538,10 +563,14 @@ async function aRecall(el) {
     el.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin:14px 0 6px"><button class="btn sm sec" data-rdd="-1" aria-label="전날">‹</button><input type="date" id="rc-date" value="${date}" style="width:auto;text-align:left" aria-label="날짜"><button class="btn sm sec" data-rdd="1" aria-label="다음 날" ${date >= today() ? 'disabled' : ''}>›</button><span class="sp" style="flex:1"></span><small style="color:var(--mut)">${rows.length}명 · ${d.items.length}장</small></div>
       <div class="g">${rows.length ? rows.map(L => `<div class="r rcrow"><span class="l"><b>${esc(L[0].name)}</b><small>${L.length}장 · ${esc(L[0].created.slice(11))}</small></span><span class="rcth">${L.map((x, j) => `<button data-ri="${esc(x.id)}" data-rj="${j}" aria-label="크게 보기"><img src="${x.thumb}" alt=""></button>`).join('')}</span><span class="rcst" role="group" aria-label="${esc(L[0].name)} 기억도">${[1, 2, 3].map(n => `<button data-sid="${esc(L[0].id)}" data-sn="${n}" aria-pressed="${L[0].stars >= n}" aria-label="★${n}">★</button>`).join('')}</span></div>`).join('')
         : '<div class="empty">이 날 올라온 백지가 없어요.</div>'}</div>
-      ${d.missing.length ? `<p class="cap">등원했는데 안 올린 학생</p><div class="g"><div class="r"><span class="l">${d.missing.map(m => esc(m.name)).join(', ')}</span></div></div>` : ''}
+      ${d.missing.length ? `<p class="cap">등원했는데 안 올린 학생</p><div class="g">${d.missing.map(m => `<div class="r"><span class="l">${esc(m.name)}</span><button class="btn sm sec" data-add="${esc(m.id)}">대신 찍어 올리기</button></div>`).join('')}</div>` : ''}
       <p class="foot">별을 누르면 바로 저장돼요. 같은 별을 다시 누르면 지워져요. 사진을 누르면 크게 보고 장을 지울 수 있어요.</p>`;
     $$('[data-rdd]', el).forEach(b => b.onclick = () => { const t = pd(date); t.setDate(t.getDate() + +b.dataset.rdd); date = S.rcd = ds(t); load(); });
     $('#rc-date', el).onchange = e => { if (e.target.value) { date = S.rcd = e.target.value; load(); } };
+    $$('[data-add]', el).forEach(b => b.onclick = async () => {
+      const f = await pickCam(); if (!f) return; b.disabled = true; b.textContent = '올리는 중…';
+      try { const ph = await shrinkPhoto(f); await api('recallAdd', { id: b.dataset.add, date, ...ph }); toast('올렸어요'); load(); } catch (e) { toast(e.message); b.disabled = false; b.textContent = '대신 찍어 올리기'; }
+    });
     $$('[data-ri]', el).forEach(b => b.onclick = () => recallViewer(G[b.dataset.ri], +b.dataset.rj, { admin: true, onChange: () => draw(d) }));
     $$('[data-sid]', el).forEach(b => b.onclick = async () => {
       const L = G[b.dataset.sid], n = +b.dataset.sn, v = L[0].stars === n ? 0 : n;
@@ -1065,18 +1094,31 @@ async function vMy() {
 }
 
 
+/* 자료실 분류 탭. 분류가 없던 예전 글은 ‘국어’로 */
+const BCATS = ['국어', '역사', '사회', '한문', '독서'];
+const urlsOf = t => [...new Set((String(t || '').match(/\bhttps?:\/\/[^\s<]+[^\s<.,;:!?)\]'"]|\bwww\.[^\s<]+[^\s<.,;:!?)\]'"]/g) || []).map(u => /^www\./.test(u) ? 'https://' + u : u))];
+let QRLIB = null;
+const loadQR = () => QRLIB || (QRLIB = new Promise((res, rej) => { if (window.qrcode) return res(window.qrcode); const sc = document.createElement('script'); sc.src = 'qrcode.min.js'; sc.onload = () => res(window.qrcode); sc.onerror = () => { QRLIB = null; rej(new Error('QR을 만들지 못했어요.')); }; document.head.append(sc); }));
+async function qrSvg(url) { const q = (await loadQR())(0, 'M'); q.addData(url, 'Byte'); q.make(); return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); }
+async function fillQR(root) {
+  for (const el of $$('[data-qr]', root)) { try { el.innerHTML = await qrSvg(el.dataset.qr); } catch (e) { el.textContent = 'QR 없음'; } }
+}
+function qrBig(url) {
+  const s = sheet('QR 코드', `<div class="qrbig" data-qr="${esc(url)}"></div><p class="foot" style="word-break:break-all;text-align:center">${esc(url)}</p><p class="foot" style="text-align:center">휴대폰 카메라로 비추면 링크가 열려요.</p>`);
+  fillQR(s.el);
+}
 function postForm(p, done) {
   const isNew = !p;
-  const s = sheet(isNew ? '자료 올리기' : '자료 수정', `<div class="g"><div class="r"><label for="b-t">제목</label><input id="b-t" value="${esc(p ? p.title : '')}" placeholder="예: 귀인중 2학년 1학기 중간 기출"></div><div class="r col"><label for="b-b">내용</label><textarea id="b-b" placeholder="링크를 붙여 넣으면 누를 수 있는 링크로 보여요.">${esc(p ? p.body || '' : '')}</textarea></div></div>
+  const s = sheet(isNew ? '자료 올리기' : '자료 수정', `<div class="g"><div class="r"><label for="b-c">분류</label><select id="b-c">${opt(BCATS.map(c => [c, c]), p ? p.cat || '국어' : BCATS.includes(S.bcat) ? S.bcat : '국어')}</select></div><div class="r"><label for="b-t">제목</label><input id="b-t" value="${esc(p ? p.title : '')}" placeholder="예: 귀인중 2학년 1학기 중간 기출"></div><div class="r col"><label for="b-b">내용</label><textarea id="b-b" placeholder="링크를 붙여 넣으면 누를 수 있는 링크와 QR 코드가 함께 생겨요.">${esc(p ? p.body || '' : '')}</textarea></div></div>
     ${p && p.files.length ? `<p class="cap">첨부 · 지울 파일을 고르세요</p><div class="g">${p.files.map(f => `<label class="r" style="cursor:pointer"><span class="l">${esc(f.name)}</span><input type="checkbox" class="rmf" value="${esc(f.fid)}" style="width:auto;flex:none"></label>`).join('')}</div>` : ''}
     <div class="g" style="margin-top:12px"><div class="r col"><label for="b-f">${isNew ? '첨부' : '첨부 추가'} (최대 10개, 각 20MB)</label><input id="b-f" type="file" multiple style="text-align:left"></div></div>`,
     { saveText: isNew ? '올리기' : '저장', save: async v => {
       const fs = [...$('#b-f', v).files];
       if (fs.some(f => f.size > 20 * 1024 * 1024)) throw new Error('20MB가 넘는 파일이 있어요.');
       const files = await Promise.all(fs.map(f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res({ name: f.name, mime: f.type || 'application/octet-stream', data: String(r.result).split(',')[1] }); r.onerror = rej; r.readAsDataURL(f); })));
-      if (isNew) { await api('postSave', { title: $('#b-t', v).value, body: $('#b-b', v).value, files }); toast('올렸어요'); }
+      if (isNew) { await api('postSave', { cat: $('#b-c', v).value, title: $('#b-t', v).value, body: $('#b-b', v).value, files }); toast('올렸어요'); }
       else {
-        try { await api('postUpdate', { pid: p.pid, title: $('#b-t', v).value, body: $('#b-b', v).value, files, remove: $$('.rmf:checked', v).map(i => i.value) }); }
+        try { await api('postUpdate', { pid: p.pid, cat: $('#b-c', v).value, title: $('#b-t', v).value, body: $('#b-b', v).value, files, remove: $$('.rmf:checked', v).map(i => i.value) }); }
         catch (e) { if (/알 수 없는 요청/.test(e.message)) throw new Error('수정하려면 서버(Apps Script)에 postUpdate를 추가해야 해요.'); throw e; }
         toast('고쳤어요');
       }
@@ -1095,15 +1137,21 @@ async function vBoard() {
   const my = SEQ;
   let posts; try { posts = (await api('board')).posts; } catch (e) { return fail(e); }
   if (my !== SEQ) return;
-  const adm = S.role === 'admin';
+  const adm = S.role === 'admin', cat = S.bcat || '전체';
+  const cnt = c => posts.filter(p => c === '전체' || (p.cat || '국어') === c).length;
+  const list = posts.map((p, i) => ({ p, i })).filter(({ p }) => cat === '전체' || (p.cat || '국어') === cat);
   $('#view').innerHTML = `<h1 class="lt">자료실</h1><p class="sub">시험지와 학습지를 내려받을 수 있어요.</p>${adm ? '<div style="display:flex;justify-content:flex-end;margin-top:8px"><button class="btn sm" id="padd">+ 글쓰기</button></div>' : ''}
-    <div class="g" style="margin-top:14px">${posts.length ? posts.map((p, i) => `<button class="r" data-i="${i}"><span class="l"><b>${esc(p.title)}</b><small>${esc(p.created.slice(0, 10))}${p.files.length ? ' · 첨부 ' + p.files.length : ''}</small></span><span class="chev"></span></button>`).join('') : '<div class="empty">아직 올라온 자료가 없어요.</div>'}</div>`;
+    <div class="chips" style="margin-top:12px">${['전체', ...BCATS].map(c => `<button class="chip" data-bc="${c}" aria-pressed="${c === cat}">${c}${cnt(c) ? ` <small class="bcn">${cnt(c)}</small>` : ''}</button>`).join('')}</div>
+    <div class="g" style="margin-top:12px">${list.length ? list.map(({ p, i }) => `<button class="r" data-i="${i}"><span class="l"><b>${esc(p.title)}</b><small>${cat === '전체' ? esc(p.cat || '국어') + ' · ' : ''}${esc(p.created.slice(0, 10))}${p.files.length ? ' · 첨부 ' + p.files.length : ''}${urlsOf(p.body).length ? ' · 링크 ' + urlsOf(p.body).length : ''}</small></span><span class="chev"></span></button>`).join('') : `<div class="empty">${cat === '전체' ? '아직 올라온 자료가 없어요.' : esc(cat) + ' 자료는 아직 없어요.'}</div>`}</div>`;
   $('#view').onclick = e => {
+    const bc = e.target.closest('[data-bc]'); if (bc) { S.bcat = bc.dataset.bc; vBoard(); return; }
     if (e.target.closest('#padd')) { postForm(null, vBoard); return; }
     const b = e.target.closest('[data-i]'); if (!b) return;
-    const p = posts[+b.dataset.i];
-    const s = sheet(p.title, `<div class="g"><div class="post">${linkify(p.body || '')}</div></div>${p.files.length ? `<p class="cap">첨부</p><div class="g">${p.files.map(f => `<button class="r" data-f="${esc(f.fid)}" data-n="${esc(f.name)}"><span class="l">${esc(f.name)}<small>${(f.size / 1024 / 1024).toFixed(1)}MB</small></span><span class="v" style="color:var(--tint)">받기</span></button>`).join('')}</div>` : ''}${adm ? '<div style="display:flex;gap:8px;margin-top:18px"><button class="btn sec" data-pe>수정</button><button class="btn danger" data-pd>삭제</button></div>' : ''}`);
+    const p = posts[+b.dataset.i], U = urlsOf(p.body);
+    const s = sheet(p.title, `<div class="g"><div class="post">${linkify(p.body || '')}</div></div>${U.length ? `<p class="cap">링크 QR · 누르면 크게 보여요</p><div class="qrs">${U.map(u => `<button class="qrc" data-qbig="${esc(u)}" aria-label="QR 크게 보기"><span data-qr="${esc(u)}"></span><small>${esc(u.replace(/^https?:\/\//, '').slice(0, 40))}</small></button>`).join('')}</div>` : ''}${p.files.length ? `<p class="cap">첨부</p><div class="g">${p.files.map(f => `<button class="r" data-f="${esc(f.fid)}" data-n="${esc(f.name)}"><span class="l">${esc(f.name)}<small>${(f.size / 1024 / 1024).toFixed(1)}MB</small></span><span class="v" style="color:var(--tint)">받기</span></button>`).join('')}</div>` : ''}${adm ? '<div style="display:flex;gap:8px;margin-top:18px"><button class="btn sec" data-pe>수정</button><button class="btn danger" data-pd>삭제</button></div>' : ''}`);
+    fillQR(s.el);
     s.el.addEventListener('click', async e2 => {
+      const qb = e2.target.closest('[data-qbig]'); if (qb) { qrBig(qb.dataset.qbig); return; }
       if (e2.target.closest('[data-pe]')) { s.close(); postForm(p, vBoard); return; }
       if (e2.target.closest('[data-pd]')) { if (await postDel(p)) { s.close(); vBoard(); } return; }
       const f = e2.target.closest('[data-f]'); if (!f) return;
@@ -1316,7 +1364,7 @@ async function aBoard(el) {
   el.innerHTML = '<div class="spin"></div>';
   let posts; try { posts = (await api('board')).posts; } catch (e) { el.innerHTML = `<div class="g"><div class="empty">${esc(e.message)}</div></div>`; return; }
   el.innerHTML = `<div class="hd">자료실<span class="sp"></span><button class="btn sm" id="add">+ 글쓰기</button></div>
-    <div class="g">${posts.map(p => `<div class="r"><span class="l"><b>${esc(p.title)}</b><small>${esc(p.created)} · 첨부 ${p.files.length}</small></span><button class="btn sm sec" data-e="${esc(p.pid)}">수정</button><button class="btn sm danger" data-x="${esc(p.pid)}">삭제</button></div>`).join('') || '<div class="empty">글이 없어요.</div>'}</div>
+    <div class="g">${posts.map(p => `<div class="r"><span class="l"><b>${esc(p.title)}</b><small>${esc(p.cat || '국어')} · ${esc(p.created)} · 첨부 ${p.files.length}</small></span><button class="btn sm sec" data-e="${esc(p.pid)}">수정</button><button class="btn sm danger" data-x="${esc(p.pid)}">삭제</button></div>`).join('') || '<div class="empty">글이 없어요.</div>'}</div>
     <p class="foot">로그인한 회원 모두가 볼 수 있어요. 첨부 파일은 선생님 구글 드라이브의 ‘샘이 깊은 국어 — 게시판 첨부’ 폴더에 저장돼요.</p>`;
   $('#add', el).onclick = () => postForm(null, () => aBoard(el));
   el.onclick = async e => {

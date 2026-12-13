@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#f4f1fa">
 <title>등원 · 하원 | 샘이 깊은 국어</title>
 <link rel="icon" href="assets/favicon.png"><link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="app.css?v=20261213b">
 <style>
 body{min-height:100svh;display:flex;flex-direction:column;user-select:none;-webkit-user-select:none;overflow:hidden}
 .k-top{display:flex;align-items:center;justify-content:space-between;padding:calc(18px + env(safe-area-inset-top)) 28px 0}
@@ -205,12 +205,12 @@ function shrink(file, max, q) {
 async function prepPage(file) {
   const big = await shrink(file, 1600, 0);
   const data = big.toDataURL('image/jpeg', .72);
-  let thumb = '', side = 360;
+  let thumb = '', side = 240;
   for (const q of [.6, .45, .35]) {
     const t = document.createElement('canvas'), k = Math.min(1, side / Math.max(big.width, big.height));
     t.width = Math.round(big.width * k); t.height = Math.round(big.height * k);
     t.getContext('2d').drawImage(big, 0, 0, t.width, t.height);
-    thumb = t.toDataURL('image/jpeg', q); if (thumb.length < 44000) break; side = 280;
+    thumb = t.toDataURL('image/jpeg', q); if (thumb.length < 44000) break; side = 200;
   }
   return { data: data.split(',')[1], thumb };
 }

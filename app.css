@@ -292,3 +292,15 @@ body.net-slow #netmsg{opacity:1;transform:translate(-50%,0)}
 p.pov.exb{display:block;font-size:13.5px;padding:6px 10px;margin:0 0 8px}
 .plr.ex{background:color-mix(in srgb,var(--wF) 40%,transparent)}
 .plt .exb{display:block;width:max-content;max-width:100%}
+button.rcrow{width:100%;text-align:left;cursor:pointer;flex-wrap:nowrap}
+button.rcrow .rcth{flex:none!important;flex-basis:auto!important;position:relative;overflow:visible;padding:0}
+button.rcrow .rcth img{width:56px;height:72px}
+button.rcrow .rcth i{position:absolute;right:-6px;bottom:-6px;font-style:normal;font-size:11px;font-weight:700;background:var(--ink);color:var(--solid);border-radius:8px;padding:1px 6px}
+.rcv img:not([src]){min-height:240px}
+/* 자료실 QR */
+.qrs{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+.qrc{border:0;background:var(--grp);border-radius:16px;padding:12px 10px 10px;display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer;color:var(--ink)}
+.qrc span{width:110px;height:110px;background:#fff;border-radius:8px;padding:4px;display:block}.qrc svg,.qrbig svg{width:100%;height:100%;display:block}
+.qrc small{font-size:11.5px;color:var(--mut);word-break:break-all;text-align:center;line-height:1.3}
+.qrbig{width:min(78vw,340px);aspect-ratio:1;margin:6px auto 4px;background:#fff;border-radius:16px;padding:10px}
+.chip .bcn{font-size:12px;opacity:.6;margin-left:2px}
