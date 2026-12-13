@@ -62,6 +62,8 @@ function toBuy(p) {
   const now = [], soon = P.lastMonth ? P.next.filter(r => r.b.u && !bought.has(r.b.id)) : [];
   return now.length || soon.length ? { now, soon, P } : null;
 }
+/* 교재 구매: 네이버 도서 가격비교(최저가)에서 책 이름으로 바로 검색 */
+const buyUrl = b => 'https://search.shopping.naver.com/book/search?query=' + encodeURIComponent(b.n);
 const covImg = b => `<img data-cov="${esc(b.id)}" alt="" style="width:34px;height:46px;object-fit:cover;border-radius:4px;flex:none;background:var(--fill)${window.SAEM_COV && window.SAEM_COV[b.id] ? '' : ';visibility:hidden'}"${window.SAEM_COV && window.SAEM_COV[b.id] ? ` src="${window.SAEM_COV[b.id]}"` : ''}>`;
 addEventListener('saem-cov', () => $$('img[data-cov]').forEach(i => { const s = window.SAEM_COV[i.dataset.cov]; if (s) { i.src = s; i.style.visibility = ''; } }));
 function myBooks(p) {
@@ -70,20 +72,19 @@ function myBooks(p) {
   const head = `<h2 class="hd" id="mybooks">내 교재<span class="sp"></span><a class="btn sm sec" href="books.html#grade-${tab}">전체 커리큘럼</a></h2>`;
   if (P.none) return head + `<div class="g"><div class="empty">${P.k ? esc(P.k) + ' 커리큘럼은 준비 중이에요.' : '학년 정보가 없어요. 선생님께 알려 주세요.'}</div></div>`;
   const row = (r, tag) => {
-    const b = r.b, url = b.u ? CUR.Y24 + b.u : '', has = bought.has(b.id);
+    const b = r.b, url = b.u ? buyUrl(b) : '', has = bought.has(b.id);
     return `<div class="r" style="gap:12px;align-items:flex-start">${covImg(b)}<span class="l"><b>${esc(r.w)} ${esc(b.n)}</b><small>${esc(r.rg || b.d)}${b.st && !b.u ? ' · ' + esc(b.st) : ''}</small>
-      <span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px">${tag || ''}${url ? `<button class="pill ${has ? 'ok' : ''}" data-bt="${esc(b.id)}" style="border:0;cursor:pointer">${has ? '✓ 샀어요' : '샀어요?'}</button><a href="${url}" target="_blank" rel="noopener" style="color:var(--tint);font-size:14px;font-weight:600;margin-left:auto">예스24에서 구매 ›</a>` : ''}</span></span></div>`;
+      <span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px">${tag || ''}${url ? `<button class="pill ${has ? 'ok' : ''}" data-bt="${esc(b.id)}" style="border:0;cursor:pointer">${has ? '✓ 샀어요' : '샀어요?'}</button><a href="${url}" target="_blank" rel="noopener" style="color:var(--tint);font-size:14px;font-weight:600;margin-left:auto">네이버 최저가 ›</a>` : ''}</span></span></div>`;
   };
-  const NEXT = '<span class="pill hold">다음에 준비</span>';
   const U = P.upcoming, first = U.length ? U[0].k + U[0].i : '';
   if (!U.length) return head + '<div class="g"><div class="empty">앞으로 준비할 교재가 없어요.</div></div>';
   let h = '', grp = null;
   U.forEach(r => {
     if (r.k !== grp) { if (grp !== null) h += '</div>'; grp = r.k; h += `<p class="cap">${r.nk ? `${esc(r.nk)} · 내년 1월부터` : `${esc(r.k)} · 올해 남은 교재`}</p><div class="g">`; }
-    h += row({ ...r, rg: r.mo + (r.rg ? ' · ' + r.rg : '') }, r.k + r.i === first ? NEXT : '');
+    h += row({ ...r, rg: r.mo + (r.rg ? ' · ' + r.rg : '') }, r.k + r.i === first ? `<span class="pill hold">${parseInt(r.mo)}월에 준비할 책</span>` : '');
   });
   return head + h + `</div>
-    <p class="foot">앞으로 쓸 교재를 순서대로 4권까지 보여 드려요. ‘구매’를 누르면 예스24 상품 페이지가 열리고, 산 책은 ‘샀어요?’를 눌러 두면 알림이 사라져요.</p>`;
+    <p class="foot">앞으로 쓸 교재를 순서대로 4권까지 보여 드려요. ‘네이버 최저가’를 누르면 그 책을 네이버에서 가격 순으로 찾아볼 수 있고, 산 책은 ‘샀어요?’를 눌러 두면 알림이 사라져요.</p>`;
 }
 function buyNote(p) {
   const T = toBuy(p); if (!T) return '';
@@ -735,7 +736,7 @@ async function aPrep(el) {
     }));
   }
   spGroups(tt).forEach(g => { if (g.b && g.ss[0] && g.ss[0].d >= wk0 && (g.ss[0].d - wk0) < 35 * 864e5) (buy[g.b.id] = buy[g.b.id] || { b: g.b, a: g.ss[0].d, ks: new Set() }).ks.add(g.title); });
-  Object.values(buy).forEach(v => items.push({ sec: 'buy', kind: '구입', key: `b:${v.b.id}:${v.a.getFullYear()}`, html: `<b>${esc(v.b.n)}</b><small>${fmtD(v.a)} 주 시작 · ${[...v.ks].join(', ')}${v.b.st && !v.b.u ? ' · ' + esc(v.b.st) : ''}</small>${v.b.u ? `<a class="pbuy" href="${CUR.Y24 + v.b.u}" target="_blank" rel="noopener">예스24 ›</a>` : ''}` }));
+  Object.values(buy).forEach(v => items.push({ sec: 'buy', kind: '구입', key: `b:${v.b.id}:${v.a.getFullYear()}`, html: `<b>${esc(v.b.n)}</b><small>${fmtD(v.a)} 주 시작 · ${[...v.ks].join(', ')}${v.b.st && !v.b.u ? ' · ' + esc(v.b.st) : ''}</small>${v.b.u ? `<a class="pbuy" href="${buyUrl(v.b)}" target="_blank" rel="noopener">네이버 최저가 ›</a>` : ''}` }));
   el.innerHTML = '<div class="spin"></div>';
   // 3) 강의 노트: 최근 2주 결석이 있는 수업 중 노트 없는 회차
   let att = [];
@@ -1055,8 +1056,12 @@ async function vPropose() {
   };
 }
 
+const MYTABS = [['rc', '백지 복습'], ['bk', '교재'], ['fee', '수강료'], ['mk', '보강'], ['att', '출결'], ['acc', '계정']];
 async function vMy() {
   if (S.role !== 'member') { location.hash = '#login'; return; }
+  if (location.hash === '#my/recall') S.myTab = 'rc';
+  if (S.goBooks) S.myTab = 'bk';
+  if (!MYTABS.some(t => t[0] === S.myTab)) S.myTab = 'rc';
   let month = S.month || ym();
   loading();
   const draw = async () => {
@@ -1073,25 +1078,28 @@ async function vMy() {
       ${kidBar()}<div class="hero"><button class="avb" id="avb" aria-label="프로필 사진 바꾸기">${avatar(p, 72)}<span class="avc">사진</span></button>
       <div><div style="font-size:22px;font-weight:800">${esc(p.name)}</div><div class="sub" style="margin:0">${esc(p.label)} · ${esc(p.id)}</div></div></div>
       ${noteNudge()}
-      <div id="myrc"></div>
-      ${myBooks(p)}
-      <h2 class="hd">예상 수강료<span class="sp"></span><button class="btn sm sec" data-mo="-1" aria-label="이전 달">‹</button><span style="font-size:16px;font-variant-numeric:tabular-nums">${month.replace('-', '. ')}</span><button class="btn sm sec" data-mo="1" aria-label="다음 달">›</button></h2>
+      <div class="chips mytabs" id="mytabs" role="tablist">${MYTABS.map(([k, l]) => `<button class="chip" role="tab" data-mt="${k}" aria-pressed="${k === S.myTab}">${l}${k === 'bk' && toBuy(p) ? ' <span class="cnt">!</span>' : ''}</button>`).join('')}</div>
+      <div data-pane="rc"><div id="myrc"></div></div>
+      <div data-pane="bk">${myBooks(p)}</div>
+      <div data-pane="fee"><h2 class="hd">예상 수강료<span class="sp"></span><button class="btn sm sec" data-mo="-1" aria-label="이전 달">‹</button><span style="font-size:16px;font-variant-numeric:tabular-nums">${month.replace('-', '. ')}</span><button class="btn sm sec" data-mo="1" aria-label="다음 달">›</button></h2>
       ${famTotal(me, E)}<div class="g"><div class="r"><span class="l"><span class="big">${E.total.toLocaleString('ko-KR')}<small> 원</small></span><small style="margin-top:4px">출석 ${E.hours}시간 × 시간당 ${won(E.rate)}${E.lines.some(l => l.type === 'w' && l.amount) ? ` (글쓰기는 재료비 ${won(E.material)} 추가)` : ''}</small></span></div></div>
       <p class="foot">예상 금액이에요. 실제 청구는 선생님이 확인한 뒤 다음 달 초에 안내드려요. 수업에 늦거나 일찍 가도 수업 시간 전체로 계산해요.</p>
       <p class="cap">${month.slice(5).replace(/^0/, '')}월 수업</p>
       <div class="g">${lines.length ? lines.map(l => `<div class="r t-${l.clinic ? 'n' : l.type}"><i class="sw"></i><span class="l">${esc(l.date.slice(5).replace('-', '/'))} (${esc(l.day)}) ${esc(l.title)}${l.clinic ? ' <span class="pill cl">클리닉</span>' : ''}${l.extra ? ' <span class="pill">추가</span>' : ''}<small>${l.attended ? `등원 ${esc(l.in || '-')} · 하원 ${esc(l.out || '-')}` : (l.date <= today() ? '결석 · 청구 안 함' : '예정')}</small></span><span class="v">${l.amount ? won(l.amount) : '–'}</span></div>`).join('') : '<div class="empty">이 달에는 수업이 없어요.</div>'}</div>
-      <h2 class="hd">보강<span class="sp"></span><button class="btn sm" id="mk-add">+ 보강 요청</button></h2>
+      </div><div data-pane="mk"><h2 class="hd">보강<span class="sp"></span><button class="btn sm" id="mk-add">+ 보강 요청</button></h2>
       <div class="g">${(me.makeups || []).length ? me.makeups.slice(0, 12).map(x => `<div class="r t-${x.type}"><i class="sw"></i><span class="l">${esc(x.date.slice(5).replace('-', '/'))} (${esc(dayOf(x.date))}) ${esc(x.start)}–${esc(x.end)}<small>${esc(TY[x.type] || '')} 보강${x.memo ? ' · ' + esc(x.memo) : ''}</small></span><span class="pill ${x.status === '승인' ? 'ok' : x.status === '보류' ? 'no' : 'hold'}">${esc(x.status === '승인' ? '확정' : x.status)}</span>${x.status === '검토 중' ? `<button class="btn sm sec" data-mkc="${esc(x.mid)}">취소</button>` : ''}</div>`).join('') : '<div class="empty">결석했다면 보강을 요청해 주세요. 선생님이 확인하면 확정돼요.</div>'}</div>
       <p class="foot">보강은 수업이 없는 시간에만 잡을 수 있어요. 보강을 받으면 그 시간만큼 수강료에 들어가요.</p>
-      <h2 class="hd">출결 기록</h2>
+      </div><div data-pane="att"><h2 class="hd">출결 기록</h2>
       <div class="g">${me.attendance.length ? me.attendance.slice(0, 40).map(a => `<div class="r"><span class="l">${esc(a.date.slice(2).replace(/-/g, '/'))} (${esc(a.day)})</span><span class="v">등원 ${esc(a.in || '-')} · 하원 ${a.out ? esc(a.out) : '<span style="color:var(--amber)">미기록</span>'}</span></div>`).join('') : '<div class="empty">아직 출결 기록이 없어요.</div>'}</div>
-      <h2 class="hd">계정</h2>
-      <div class="g"><div class="r"><span class="l">교과서 출판사</span><span class="v">${esc(p.publisher || '미입력')}</span></div><button class="r" id="out"><span class="l" style="color:var(--red)">로그아웃</span></button></div>`;
+      </div><div data-pane="acc"><h2 class="hd">계정</h2>
+      <div class="g"><div class="r"><span class="l">교과서 출판사</span><span class="v">${esc(p.publisher || '미입력')}</span></div><button class="r" id="out"><span class="l" style="color:var(--red)">로그아웃</span></button></div></div>`;
+    const showPane = () => $$('[data-pane]').forEach(x => x.hidden = x.dataset.pane !== S.myTab);
+    showPane();
+    $('#mytabs').onclick = e => { const b = e.target.closest('[data-mt]'); if (!b) return; S.myTab = b.dataset.mt; $$('#mytabs [data-mt]').forEach(x => x.setAttribute('aria-pressed', x === b)); showPane(); };
     $$('[data-mo]').forEach(b => b.onclick = () => { month = S.month = shiftMonth(month, +b.dataset.mo); draw(); });
     $$('[data-bt]').forEach(b => b.onclick = () => { const id = b.dataset.bt; bought.has(id) ? bought.del(id) : bought.add([id]); render(); chrome('my'); });
     myRecall($('#myrc'));
-    if (location.hash === '#my/recall') setTimeout(() => { const b = $('#myrc'); b && b.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 80);
-    if (S.goBooks) { S.goBooks = false; const mb = $('#mybooks'); mb && mb.scrollIntoView({ block: 'start' }); }
+    S.goBooks = false;
     $('#avb').onclick = async () => { try { const data = await pickPhoto(); if (!data) return; toast('사진을 올리는 중…'); const r = await api('avatarSave', { data }); S.me.profile.photo = r.photo; cache.set('c_me_' + month, S.me); const h = cache.get('c_home'); if (h) { h.me.profile.photo = r.photo; cache.set('c_home', h); } render(); chrome('my'); toast('바꿨어요'); } catch (e) { toast(e.message); } };
     $('#mk-add').onclick = () => makeupForm(() => { cache.set('c_me_' + month, null); draw(); });
     $$('[data-mkc]').forEach(b => b.onclick = async () => { if (!await ask('보강 요청을 취소할까요?', '요청 취소', true)) return; try { await api('makeupCancel', { mid: b.dataset.mkc }); cache.set('c_me_' + month, null); draw(); } catch (e) { toast(e.message); } });
@@ -1506,11 +1514,11 @@ function bookShelf(box) {
 function bookSheet(b, tag) {
   const toc = (b.toc || []).map(t => t[0] === '#' ? `<li class="part">${esc(t.slice(1))}</li>` : `<li>${esc(t)}</li>`).join('');
   sheet(b.sn || b.n, `<div class="bkd">${bookCover(b)}<span><span class="pill hold" style="margin-bottom:6px;display:inline-block">${esc(tag)}</span><b>${esc(b.n)}</b><p>${esc(b.d || '')}${b.r ? '<br>대상 ' + esc(b.r) : ''}${b.pg ? ' · ' + b.pg + '쪽' : ''}</p></span></div>
-    ${b.u ? `<a class="btn" style="margin-top:16px" href="${CUR.Y24 + b.u}" target="_blank" rel="noopener">예스24에서 보기 ›</a>` : b.st ? `<p class="foot">${esc(b.st)}</p>` : ''}
+    ${b.u ? `<a class="btn" style="margin-top:16px" href="${buyUrl(b)}" target="_blank" rel="noopener">네이버 최저가로 찾기 ›</a>` : b.st ? `<p class="foot">${esc(b.st)}</p>` : ''}
     ${toc ? `<p class="cap">목차</p><div class="g"><ul class="toc">${toc}</ul></div>` : ''}`);
 }
 if (XMAS) { document.body.classList.add('xmas'); snow(); }
-document.querySelector('meta[name=theme-color]')?.setAttribute('content', '#faf8f3');
+document.querySelector('meta[name=theme-color]')?.setAttribute('content', XMAS ? '#b3122e' : '#faf8f3');
 addEventListener('hashchange', route);
 route();
 /* 새 버전 자동 반영: 서버의 index.html에 적힌 app.js 버전이 지금 것과 다르면 새로고침 (입력 중인 창이 열려 있으면 닫힌 뒤에) */

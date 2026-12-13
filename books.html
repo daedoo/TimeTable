@@ -232,7 +232,7 @@ body.pg #page{opacity:1;visibility:visible;transform:none;transition:opacity .6s
   <button class="x" id="fx" aria-label="닫기">×</button>
   <input id="q" type="search" placeholder="교재 이름, 학년, 주제…" autocomplete="off" aria-label="검색어">
   <div class="res" id="res"></div></div></div>
-<script src="curriculum.js?v=20261213f"></script>
+<script src="curriculum.js?v=20261213h"></script>
 <script>
 /* curriculum.js가 없을 때(단독 미리보기 등)를 위한 내장 사본 */
 window.SAEM_CUR=window.SAEM_CUR||(()=>{
@@ -437,7 +437,7 @@ function open(id){const b=BK[id];if(!b)return;last=document.activeElement;const 
  <dt>난이도</dt><dd class="dots" aria-label="5단계 중 ${Math.ceil(b.lv)}">${[1,2,3,4,5].map(i=>`<i class="${i<=Math.ceil(b.lv)?'on':''}"></i>`).join('')}</dd>
  ${b.pg?`<dt>분량</dt><dd>${b.pg}쪽</dd>`:''}<dt>발행</dt><dd>${esc(b.st||'판매 중')}</dd></dl>
  ${b.why?`<div class="note">${esc(b.why)}</div>`:''}
- ${b.u?`<a class="buy" href="${Y24+b.u}" target="_blank" rel="noopener">예스24에서 보기 ↗</a>`:''}</div>
+ ${b.u?`<a class="buy" href="https://search.shopping.naver.com/book/search?query=${encodeURIComponent(b.n)}" target="_blank" rel="noopener">네이버 최저가로 찾기 ↗</a>`:''}</div>
  <div class="toc"><h4>목차${b.toc?'<small>출처 · 예스24 상품 정보</small>':''}</h4>${toc}</div>`;
  $('#veil').classList.add('on');$('#sheet').scrollTop=0;const x=$('#sheet .x');x.focus();x.onclick=closeAll}
 function closeAll(){$('#veil').classList.remove('on');$('#fv').classList.remove('on');last&&last.focus&&last.focus()}

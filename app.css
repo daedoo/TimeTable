@@ -394,3 +394,40 @@ body.xmas .lt{color:#a6192e}
 #snow{position:fixed;inset:0;z-index:-1;pointer-events:none;width:100vw;height:100vh}
 body.xmas .hin{padding-top:58px}
 .orn::after{width:18px;height:18px;bottom:-12px}
+
+/* 로고 크게 */
+.ci .logo{height:30px}.ci .sub{height:16px;margin-bottom:2px}
+@media(max-width:380px){.ci .logo{height:24px}.ci .sub{height:13px}}
+.ci .logo{position:relative}
+
+/* 누를 때 반응 */
+.tab a{transition:transform .16s cubic-bezier(.3,.9,.3,1),color .2s}
+.tab a:active{transform:scale(.86)}
+.tab a.on svg{stroke-width:2.1}
+.g :is(button.r,a.r){transition:background .15s}
+.g :is(button.r,a.r):active{background:rgba(96,72,48,.1)}
+@media(hover:hover){.g :is(button.r,a.r):hover{background:rgba(96,72,48,.05)}.chip:hover{box-shadow:0 0 0 1px var(--tint)}}
+.chip{transition:transform .14s,background .2s,color .2s}.chip:active{transform:scale(.93)}
+.btn:active{transform:scale(.96);filter:brightness(.92)}
+.hsw button{transition:color .2s}.hsw button:active{transform:scale(.95)}
+.bk:active .cv{transform:scale(.96)}
+.me-chip,.lk,.bk-nav button,.pill,.qrc{transition:transform .14s}.me-chip:active,.lk:active,.bk-nav button:active,button.pill:active,.qrc:active{transform:scale(.92)}
+.mytabs{margin:16px 0 4px}
+
+/* ── 크리스마스: 위·아래도 빨강·초록 ── */
+body.xmas .nav{background:#b3122e;border-bottom:0}
+body.xmas .ci .logo{background:#f3d995}
+body.xmas .ci .logo{-webkit-mask:none;mask:none;background:url(assets/logo-xmas.png) center bottom/contain no-repeat;aspect-ratio:924/166;height:33px}
+body.xmas .ci .logo.sub{background-image:url(assets/logo-sub-xmas.png);aspect-ratio:402/165;height:18px}
+@media(max-width:380px){body.xmas .ci .logo{height:26px}body.xmas .ci .logo.sub{height:14px}}
+body.xmas .nav .lk{color:#fbe9e9}
+body.xmas .me-chip{background:#fff;box-shadow:none}
+body.xmas .hband{background:linear-gradient(180deg,#b3122e 0%,#a6192e 45%,#7d1424 100%)}
+body.xmas .hband::after{height:20px}
+body.xmas .hin{padding-bottom:46px}
+body.xmas .info{background:#1e3932;color:#cfe0d7}
+body.xmas .info b{color:#f3d995}body.xmas .info i{color:#fff}body.xmas .info a{color:#f3d995}
+body.xmas .tab{background:#8c1024;border-top:0}
+body.xmas .tab a{color:rgba(251,233,233,.72)}
+body.xmas .tab a.on{color:#f3d995}
+body.xmas .tab a.due::after{background:#f3d995;box-shadow:0 0 0 2px #8c1024}
