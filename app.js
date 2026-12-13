@@ -927,15 +927,22 @@ function whoIn(cid) {
 function drawHome() {
   const tt = S.tt, isM = S.role === 'member', writeOpen = tt.today >= tt.settings.writingOpen;
   const focusOn = !!$('#fseg [data-v="me"][aria-pressed="true"]');
-  $('#view').innerHTML = `
-    ${isM ? kidBar() : ''}${XMAS ? XCARD : ''}<div class="hero"><span class="hface"><img src="assets/face-round.png" alt="최진영 소장 캐릭터">${XMAS ? HAT : ''}</span><div class="bubble">${isM ? `<b>${esc(S.me.profile.label)}</b> ${esc(S.me.profile.name)} 학생, 반가워요!` : '샘이 깊은 국어의 이번 주 시간표예요.'}</div></div>
+  const htab = S.htab || 'tt';
+  $('#view').innerHTML = `${heroBand(isM)}
+    ${isM ? kidBar() : ''}
     ${isM ? recallNudge() + buyNote(S.me.profile) + noteNudge() : ''}
-    <div class="notice t-w" style="margin-top:16px">✎ 수행평가 대비 글쓰기 — 국어 교과 수행평가만 준비해요. ${writeOpen ? '지금 신청할 수 있어요.' : esc(+tt.settings.writingOpen.slice(5, 7) + '월 ' + +tt.settings.writingOpen.slice(8, 10) + '일부터 신청 · 학기 중에만 운영')}</div>
-    <h2 class="hd">시간표<span class="sp"></span></h2>
+    <div class="hsw" role="tablist" aria-label="시간표와 교재"><button role="tab" data-ht="tt" aria-selected="${htab === 'tt'}">시간표</button><button role="tab" data-ht="bk" aria-selected="${htab === 'bk'}">교재</button></div>
+    <div id="hp-tt" ${htab === 'tt' ? '' : 'hidden'}>
+    <div class="notice t-w" style="margin:0 0 14px">✎ 수행평가 대비 글쓰기 — 국어 교과 수행평가만 준비해요. ${writeOpen ? '지금 신청할 수 있어요.' : esc(+tt.settings.writingOpen.slice(5, 7) + '월 ' + +tt.settings.writingOpen.slice(8, 10) + '일부터 신청 · 학기 중에만 운영')}</div>
     ${isM ? '<div id="fseg" style="margin:0 0 12px"></div>' : ''}
     <div id="grid">${ttGrid(tt, { focus: focusOn })}</div>${legend()}
     ${isM ? `<button class="btn" style="margin-top:22px" onclick="location.hash='#propose'">빈 시간에 수업 제안하기</button>` : S.role === 'admin' ? '' : `<button class="btn" style="margin-top:22px" onclick="location.hash='#login'">로그인하고 시간 제안하기</button><p class="foot">아이디와 비밀번호는 등록하면 선생님이 직접 알려드려요.</p>`}
+    </div>
+    <div id="hp-bk" ${htab === 'bk' ? '' : 'hidden'}></div>
     ${!CFG.api ? demoNote() : ''}`;
+  heroSnow();
+  $$('.hsw [data-ht]').forEach(b => b.onclick = () => { S.htab = b.dataset.ht; $$('.hsw [data-ht]').forEach(x => x.setAttribute('aria-selected', x === b)); $('#hp-tt').hidden = S.htab !== 'tt'; $('#hp-bk').hidden = S.htab !== 'bk'; if (S.htab === 'bk') bookShelf($('#hp-bk')); });
+  if (htab === 'bk') bookShelf($('#hp-bk'));
   if (S.role === 'admin') $('#grid').onclick = e => { const b = e.target.closest('.blk[data-cid]'); if (b) whoIn(b.dataset.cid); };
   if (isM) seg($('#fseg'), [['all', '전체 시간표'], ['me', '우리 아이 시간표']], focusOn ? 'me' : 'all', v => {
     $('#grid .tt').classList.toggle('focus', v === 'me');
@@ -1438,26 +1445,72 @@ document.addEventListener('click', e => { const b = e.target.closest('button.btn
 /* ── 크리스마스 시즌: 11월 15일 ~ 2월 1일만 자동으로 (12월 26일부터는 새해 인사) ── */
 const XMAS = (() => { const t = new Date(), m = t.getMonth(), d = t.getDate(); return (m === 10 && d >= 15) || m === 11 || m === 0 || (m === 1 && d <= 1); })();
 const NEWYEAR = (() => { const t = new Date(); return (t.getMonth() === 11 && t.getDate() >= 26) || t.getMonth() < 2; })();
-const HAT = '<svg class="hat" viewBox="0 0 64 48" aria-hidden="true"><path d="M6 38 C14 14 34 2 52 10 C46 14 44 22 46 32 Z" fill="#c8323c"/><path d="M52 10 C46 14 44 22 46 32 L40 33 C39 22 43 13 52 10Z" fill="#a3242e"/><rect x="2" y="32" width="50" height="11" rx="5.5" fill="#fbf7f0"/><circle cx="55" cy="10" r="6" fill="#fbf7f0"/></svg>';
-const XCARD = `<div class="xcard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.2 6.3 6.6.2-5.3 4 1.9 6.4L12 15.6l-5.4 3.8 1.9-6.4-5.3-4 6.6-.2z" fill="#e2bd72"/></svg><span>${NEWYEAR ? '<b>Happy New Year</b><small>새해 복 많이 받으세요. 올해도 함께 즐겁게 공부해요.</small>' : '<b>Merry Christmas</b><small>포근하고 따뜻한 연말 보내세요.</small>'}</span></div>`;
-function snow() {
-  if (!XMAS || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const c = document.createElement('canvas'); c.id = 'snow'; c.setAttribute('aria-hidden', 'true'); document.body.prepend(c);
-  const g = c.getContext('2d'), dpr = Math.min(2, devicePixelRatio || 1); let W, H, F = [];
-  const size = () => { W = c.width = innerWidth * dpr; H = c.height = innerHeight * dpr; c.style.width = innerWidth + 'px'; c.style.height = innerHeight + 'px'; const n = Math.round(Math.min(70, innerWidth * innerHeight / 14000)); while (F.length < n) F.push(flake(true)); F.length = n; };
-  const flake = any => ({ x: Math.random() * W, y: any ? Math.random() * H : -10, r: (Math.random() * 1.6 + .8) * dpr, v: (Math.random() * .35 + .25) * dpr, s: Math.random() * 6.28, a: Math.random() * .45 + .35 });
-  const dark = matchMedia('(prefers-color-scheme: dark)');
+const HAT = '<svg class="hat" viewBox="0 0 64 48" aria-hidden="true"><path d="M6 38 C14 14 34 2 52 10 C46 14 44 22 46 32 Z" fill="#c8102e"/><path d="M52 10 C46 14 44 22 46 32 L40 33 C39 22 43 13 52 10Z" fill="#9b0f24"/><rect x="2" y="32" width="50" height="11" rx="5.5" fill="#fbf7f0"/><circle cx="55" cy="10" r="6" fill="#fbf7f0"/></svg>';
+/* 홈 맨 위 띠: 평소엔 짙은 초록 + 나무 띠, 시즌엔 빨강 + 금색 오너먼트 */
+function heroBand(isM) {
+  const p = isM && S.me ? S.me.profile : null;
+  const ey = XMAS ? (NEWYEAR ? 'HAPPY NEW YEAR' : 'SEASON’S GREETINGS') : '안양 · 초4 – 고3 국어';
+  const tt = XMAS ? (NEWYEAR ? 'Happy New Year' : 'Merry Christmas') : p ? `${esc(p.name)} 학생, 반가워요!` : '샘이 깊은 국어';
+  const sb = XMAS ? (p ? `${esc(p.name)} 학생, ` : '') + (NEWYEAR ? '새해 복 많이 받으세요. 올해도 함께 즐겁게 공부해요.' : '포근하고 따뜻한 연말 보내세요.')
+    : p ? `${esc(p.label)} · 이번 주 시간표와 교재를 한눈에 봐요.` : '읽는 힘부터 수능까지, 한 줄로 이어지는 국어.';
+  const orn = XMAS ? [[6, 12], [14, 24], [24, 8], [62, 16], [71, 6], [96, 22]].map(([x, h]) => `<i class="orn" style="left:${x}%;height:${h}px"></i>`).join('') : '';
+  return `<section class="hband">${XMAS ? '<canvas id="hsnow" aria-hidden="true"></canvas>' + orn : ''}<div class="hin"><div class="htx"><p class="hey">${ey}</p><h1 class="htt">${tt}</h1><p class="hsb">${sb}</p></div>
+    <span class="hface"><img src="assets/face-round.png" alt="최진영 소장 캐릭터">${XMAS ? HAT : ''}</span></div></section>`;
+}
+function flakes(c, col, dens) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {};
+  const g = c.getContext('2d'), dpr = Math.min(2, devicePixelRatio || 1); let W, H, F = [], on = true;
+  const flake = any => ({ x: Math.random() * W, y: any ? Math.random() * H : -10, r: (Math.random() * 1.6 + .8) * dpr, v: (Math.random() * .35 + .25) * dpr, s: Math.random() * 6.28, a: Math.random() * .45 + .4 });
+  const size = () => { const r = c.getBoundingClientRect(); W = c.width = Math.max(1, r.width * dpr); H = c.height = Math.max(1, r.height * dpr); const n = Math.round(Math.min(70, r.width * r.height / dens)); while (F.length < n) F.push(flake(true)); F.length = n; };
   let last = 0;
   const tick = t => {
-    if (document.hidden) { requestAnimationFrame(tick); return; }
-    if (t - last < 33) { requestAnimationFrame(tick); return; } last = t;
-    g.clearRect(0, 0, W, H); const col = dark.matches ? '255,255,255' : '150,172,196';
+    if (!on || !document.contains(c)) return;
+    requestAnimationFrame(tick); if (document.hidden || t - last < 33) return; last = t;
+    g.clearRect(0, 0, W, H);
     F.forEach((f, i) => { f.y += f.v; f.s += .012; f.x += Math.sin(f.s) * .3 * dpr; if (f.y > H + 6) F[i] = flake(false); g.beginPath(); g.arc(f.x, f.y, f.r, 0, 6.283); g.fillStyle = `rgba(${col},${f.a})`; g.fill(); });
-    requestAnimationFrame(tick);
   };
   size(); addEventListener('resize', size); requestAnimationFrame(tick);
+  return () => { on = false; removeEventListener('resize', size); };
+}
+function heroSnow() { const c = $('#hsnow'); if (c) flakes(c, '255,255,255', 5000); }
+function snow() {
+  if (!XMAS) return;
+  const c = document.createElement('canvas'); c.id = 'snow'; c.setAttribute('aria-hidden', 'true'); document.body.prepend(c);
+  flakes(c, '160,150,140', 16000);
+}
+/* 홈 ‘교재’ 탭: 화면 이동 없이 가운데에서 넘겨 보기 */
+const SHELF = [['e', '초등'], ['m', '중등'], ['h', '고등'], ['x', '비문학 특강']];
+function shelfItems(k) {
+  if (!CUR) return [];
+  const BK = Object.fromEntries(CUR.B.map(b => [b.id, b])), seen = new Set(), out = [];
+  if (k === 'x') CUR.SP.forEach(sp => sp.ids.forEach(id => { if (BK[id] && !seen.has(id)) { seen.add(id); out.push({ b: BK[id], tag: sp.n }); } }));
+  else (CUR.T.find(t => t.k === k) || { ys: [] }).ys.forEach(y => (CUR.PLAN[y] || []).forEach(([id, w]) => { if (BK[id] && !seen.has(id)) { seen.add(id); out.push({ b: BK[id], tag: `${y} ${w}` }); } }));
+  return out;
+}
+function bookCover(b, cls = '') { const src = window.SAEM_COV && window.SAEM_COV[b.id]; return src ? `<img src="${src}" alt="" class="${cls}" loading="lazy">` : `<div class="ph ${cls}">${esc(b.sn || b.n)}</div>`; }
+function bookShelf(box) {
+  if (!S.shelf) { const k = S.role === 'member' && S.me ? (gradeKey(S.me.profile) || '')[0] : ''; S.shelf = { 초: 'e', 중: 'm', 고: 'h' }[k] || 'm'; }
+  const L = shelfItems(S.shelf);
+  box.innerHTML = `<div class="bk-top"><div class="chips">${SHELF.map(([k, n]) => `<button class="chip" data-sh="${k}" aria-pressed="${k === S.shelf}">${n}</button>`).join('')}</div>
+    <div class="bk-nav"><button data-mv="-1" aria-label="이전 교재">‹</button><button data-mv="1" aria-label="다음 교재">›</button></div></div>
+    <div class="bk-rail" id="rail">${L.map(({ b, tag }) => `<button class="bk" data-bk="${esc(b.id)}"><div class="cv">${bookCover(b)}</div><span class="wh">${esc(tag)}</span><b>${esc(b.sn || b.n)}</b><small>${esc(b.d || '')}</small></button>`).join('')}</div>
+    <a class="bk-more" href="books.html">전체 커리큘럼 보기 ›</a>`;
+  const rail = $('#rail', box), nav = $$('[data-mv]', box);
+  const upd = () => { nav[0].disabled = rail.scrollLeft < 8; nav[1].disabled = rail.scrollLeft + rail.clientWidth > rail.scrollWidth - 8; };
+  rail.addEventListener('scroll', upd, { passive: true }); upd();
+  nav.forEach(b => b.onclick = () => rail.scrollBy({ left: +b.dataset.mv * Math.max(164, rail.clientWidth - 164), behavior: 'smooth' }));
+  $$('[data-sh]', box).forEach(b => b.onclick = () => { S.shelf = b.dataset.sh; bookShelf(box); });
+  $$('[data-bk]', box).forEach(b => b.onclick = () => bookSheet(CUR.B.find(x => x.id === b.dataset.bk), L.find(x => x.b.id === b.dataset.bk).tag));
+  if (!window.SAEM_COV) addEventListener('saem-cov', () => { if (document.contains(box) && !box.hidden) bookShelf(box); }, { once: true });
+}
+function bookSheet(b, tag) {
+  const toc = (b.toc || []).map(t => t[0] === '#' ? `<li class="part">${esc(t.slice(1))}</li>` : `<li>${esc(t)}</li>`).join('');
+  sheet(b.sn || b.n, `<div class="bkd">${bookCover(b)}<span><span class="pill hold" style="margin-bottom:6px;display:inline-block">${esc(tag)}</span><b>${esc(b.n)}</b><p>${esc(b.d || '')}${b.r ? '<br>대상 ' + esc(b.r) : ''}${b.pg ? ' · ' + b.pg + '쪽' : ''}</p></span></div>
+    ${b.u ? `<a class="btn" style="margin-top:16px" href="${CUR.Y24 + b.u}" target="_blank" rel="noopener">예스24에서 보기 ›</a>` : b.st ? `<p class="foot">${esc(b.st)}</p>` : ''}
+    ${toc ? `<p class="cap">목차</p><div class="g"><ul class="toc">${toc}</ul></div>` : ''}`);
 }
 if (XMAS) { document.body.classList.add('xmas'); snow(); }
+document.querySelector('meta[name=theme-color]')?.setAttribute('content', '#faf8f3');
 addEventListener('hashchange', route);
 route();
 /* 새 버전 자동 반영: 서버의 index.html에 적힌 app.js 버전이 지금 것과 다르면 새로고침 (입력 중인 창이 열려 있으면 닫힌 뒤에) */
