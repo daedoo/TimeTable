@@ -602,7 +602,7 @@ async function vNotes() {
     const L = S.notes.filter(n => f === 'all' || (f === 'mine' ? mine.has(n.book) : n.book === f));
     const by = {}; L.forEach(n => (by[n.book] = by[n.book] || []).push(n));
     const used = [...new Set(S.notes.map(n => n.book))].filter(id => BK[id]);
-    $('#view').innerHTML = `<h1 class="lt">강의 노트</h1><p class="sub">빠진 수업은 여기서 따라잡아요. 교재·회차별로 핵심 정리와 영상이 올라와요.</p>
+    $('#view').innerHTML = `<h1 class="lt">강의 노트</h1><p class="sub">빠진 수업은 여기서 따라잡아요. 교재·회차별로 핵심 정리가 올라와요.</p>
       ${adm ? '<div style="display:flex;justify-content:flex-end;margin-top:8px"><button class="btn sm" id="n-add">+ 노트 쓰기</button></div>' : ''}
       <div class="chips" id="nf" style="margin-top:12px">${S.role === 'member' ? `<button class="chip" data-f="mine" aria-pressed="${f === 'mine'}">내 교재</button>` : ''}<button class="chip" data-f="all" aria-pressed="${f === 'all'}">전체</button>${used.map(id => `<button class="chip" data-f="${id}" aria-pressed="${f === id}">${esc(BK[id].sn)}</button>`).join('')}</div>
       ${Object.keys(by).length ? Object.entries(by).map(([id, ns]) => `<p class="cap" style="margin-top:16px">${esc(BK[id] ? BK[id].n : id)}</p><div class="g">${ns.sort((a, b) => a.seq - b.seq).map(n => `<button class="r" data-n="${esc(n.nid)}"><span class="l"><b>${n.seq}회차 · ${esc(n.title)}</b><small>${esc(n.created.slice(0, 10))}${n.clips.length ? ' · 영상 클립 ' + n.clips.length + '개' : n.video ? ' · 영상' : ''}${n.files.length ? ' · 첨부 ' + n.files.length : ''}</small></span>${missed.has(n.nid) ? '<span class="pill no">결석</span>' : ''}<span class="v">›</span></button>`).join('')}</div>`).join('')
@@ -876,7 +876,7 @@ const ICON = {
 function chrome(route) {
   const nr = $('#navr');
   if (S.role === 'member' && S.me) nr.innerHTML = `<a class="me-chip${S.me.profile.photo ? '' : ' np'}" href="#my">${S.me.profile.photo ? `<img src="${S.me.profile.photo}" alt="">` : ''}${esc(S.me.profile.name)}</a>`;
-  else if (S.role === 'admin') nr.innerHTML = `<a class="me-chip" href="#admin"><img src="assets/face-round.png" alt="">관리자</a>`;
+  else if (S.role === 'admin') { nr.innerHTML = `<a class="me-chip adm" href="#admin"><img src="face-dark.png" alt=""><span>관리자</span></a><button class="me-chip out" id="navout" style="padding-left:12px">로그아웃</button>`; $('#navout').onclick = async () => { if (!await ask('로그아웃할까요?', '로그아웃')) return; try { await api('logout'); } catch (e) {} logoutLocal(); location.hash = '#home'; chrome('home'); }; }
   else nr.innerHTML = `<a class="lk" href="books.html">교재</a><a class="me-chip" href="#login" style="padding-left:12px">로그인</a>`;
   const tabs = S.role === 'member' ? [['home', '시간표', 'tt'], ['progress', '이번 주', 'pg'], ['notes', '노트', 'nt'], ['propose', '신청', 'pr'], ['my', '마이', 'my'], ['board', '자료실', 'bd']]
     : S.role === 'admin' ? [['home', '시간표', 'tt'], ['progress', '이번 주', 'pg'], ['notes', '노트', 'nt'], ['admin', '관리', 'ad'], ['board', '자료실', 'bd']]
@@ -954,7 +954,7 @@ function drawHome() {
 function vLogin() {
   if (S.role) { location.hash = S.role === 'admin' ? '#admin' : '#home'; return; }
   $('#view').innerHTML = `<div class="login">
-    <img class="face" src="assets/face-round.png" alt="">
+    <img class="face" src="face-dark.png" alt="">
     <span class="logo" role="img" aria-label="샘이 깊은 국어"></span>
     <p class="sub" style="margin-bottom:22px">선생님이 알려드린 아이디와 비밀번호로 들어와요.</p>
     <form id="lf" novalidate><div class="g" style="text-align:left">
@@ -1147,6 +1147,7 @@ async function postDel(p, done) {
 }
 
 /* 자료실 이용 안내: 처음 들어올 때 한 번, 그 뒤로는 ‘이용 안내’를 누르면 */
+const bgKey = () => 'saem_bguide_' + (S.me && S.me.profile ? S.me.profile.id : 'guest');
 function boardGuide() {
   const s = sheet('자료실 이용 안내', `<div class="guide">
     <p>자료실의 학습지와 웹 앱은 <b>샘이 깊은 국어 친구들</b>을 위해 준비한 자료예요.</p>
@@ -1154,7 +1155,7 @@ function boardGuide() {
     <p>국어 공부할 시간을 조금이라도 더 넉넉하게 만들어 드리고 싶어서, 역사·사회·한문 같은 다른 과목 자료도 함께 무료로 드려요.</p>
     <p>이런 웹 앱이 있으면 좋겠다 싶은 게 있으면 언제든 편하게 말씀해 주세요. 함께 만들어 볼게요.</p></div>
     <button class="btn" id="bg-ok" style="width:100%;margin-top:16px">알겠어요</button>`);
-  store.set('saem_bguide', '1');
+  store.set(bgKey(), '1');
   $('#bg-ok', s.el).onclick = () => s.close();
 }
 async function vBoard() {
@@ -1169,7 +1170,7 @@ async function vBoard() {
   $('#view').innerHTML = `<h1 class="lt">자료실</h1><p class="sub">학습지와 학습용 웹 앱을 모아 두었어요. <button class="lnk" id="bguide">이용 안내</button></p>${adm ? '<div style="display:flex;justify-content:flex-end;margin-top:8px"><button class="btn sm" id="padd">+ 글쓰기</button></div>' : ''}
     <div class="chips" style="margin-top:12px">${BCATS.map(c => `<button class="chip" data-bc="${c}" aria-pressed="${c === cat}">${c}${cnt(c) ? ` <small class="bcn">${cnt(c)}</small>` : ''}</button>`).join('')}</div>
     <div class="g" style="margin-top:12px">${list.length ? list.map(({ p, i }) => `<button class="r" data-i="${i}"><span class="l"><b>${esc(p.title)}</b><small>${esc(p.created.slice(0, 10))}${p.files.length ? ' · 첨부 ' + p.files.length : ''}${urlsOf(p.body).length ? ' · 링크 ' + urlsOf(p.body).length : ''}</small></span><span class="chev"></span></button>`).join('') : `<div class="empty">${esc(cat)} 자료는 아직 없어요.</div>`}</div>`;
-  if (!adm && !store.get('saem_bguide')) boardGuide();
+  if (!adm && !store.get(bgKey())) boardGuide();
   $('#view').onclick = e => {
     const bc = e.target.closest('[data-bc]'); if (bc) { S.bcat = bc.dataset.bc; vBoard(); return; }
     if (e.target.closest('#bguide')) { boardGuide(); return; }
@@ -1463,7 +1464,7 @@ function heroBand(isM) {
     : p ? `${esc(p.label)} · 이번 주 시간표와 교재를 한눈에 봐요.` : '읽는 힘부터 수능까지, 한 줄로 이어지는 국어.';
   const orn = XMAS ? [[6, 12], [14, 24], [24, 8], [62, 16], [71, 6], [96, 22]].map(([x, h]) => `<i class="orn" style="left:${x}%;height:${h}px"></i>`).join('') : '';
   return `<section class="hband">${XMAS ? '<canvas id="hsnow" aria-hidden="true"></canvas>' + orn : ''}<div class="hin"><div class="htx"><p class="hey">${ey}</p><h1 class="htt">${tt}</h1><p class="hsb">${sb}</p></div>
-    <span class="hface"><img src="assets/face-round.png" alt="최진영 소장 캐릭터">${XMAS ? HAT : ''}</span></div></section>`;
+    <span class="hface"><img src="face-dark.png" alt="최진영 소장 캐릭터">${XMAS ? HAT : ''}</span></div></section>`;
 }
 function flakes(c, col, dens) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {};

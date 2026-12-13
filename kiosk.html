@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#f4f1fa">
 <title>등원 · 하원 | 샘이 깊은 국어</title>
 <link rel="icon" href="assets/favicon.png"><link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-<link rel="stylesheet" href="app.css?v=20261213h">
+<link rel="stylesheet" href="app.css?v=20261213i">
 <style>
 body{min-height:100svh;display:flex;flex-direction:column;user-select:none;-webkit-user-select:none;overflow:hidden}
 .k-top{display:flex;align-items:center;justify-content:space-between;padding:calc(18px + env(safe-area-inset-top)) 28px 0}
@@ -111,7 +111,7 @@ if (XMAS) {
     try { const t = await (await fetch('kiosk.html?_=' + Date.now(), { cache: 'no-store' })).text(); const m = t.match(/app\.css\?v=([^"&]+)/); if (m && m[1] !== mine[1] && !who && !pin) location.reload(); } catch (e) {}
   }, 10 * 60 * 1000);
 })();
-const face = '<img class="face" src="assets/face-round.png" alt="">';
+const face = '<img class="face" src="face-dark.png" alt="">';
 /* 학생 얼굴: 마이페이지에서 올린 사진, 없으면 이름 동그라미 */
 const myFace = () => who && who.photo ? `<img class="face" src="${who.photo}" alt="">` : `<div class="face nm" aria-hidden="true">${esc(who ? who.name : '')}</div>`;
 /* 효과음 (8비트): 등원 = 로시니 「윌리엄 텔 서곡」, 하원 = 베토벤 「엘리제를 위하여」, 백지 올림 = 띠링. 모두 저작권이 끝난 곡 */

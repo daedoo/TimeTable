@@ -417,8 +417,8 @@ body.xmas .hin{padding-top:58px}
 /* ── 크리스마스: 위·아래도 빨강·초록 ── */
 body.xmas .nav{background:#b3122e;border-bottom:0}
 body.xmas .ci .logo{background:#f3d995}
-body.xmas .ci .logo{-webkit-mask:none;mask:none;background:url(assets/logo-xmas.png) center bottom/contain no-repeat;aspect-ratio:924/166;height:33px}
-body.xmas .ci .logo.sub{background-image:url(assets/logo-sub-xmas.png);aspect-ratio:402/165;height:18px}
+body.xmas .ci .logo{-webkit-mask:none;mask:none;background:url(logo-xmas.png) center bottom/contain no-repeat;aspect-ratio:924/166;height:33px}
+body.xmas .ci .logo.sub{background-image:url(logo-sub-xmas.png);aspect-ratio:402/165;height:18px}
 @media(max-width:380px){body.xmas .ci .logo{height:26px}body.xmas .ci .logo.sub{height:14px}}
 body.xmas .nav .lk{color:#fbe9e9}
 body.xmas .me-chip{background:#fff;box-shadow:none}
@@ -431,3 +431,10 @@ body.xmas .tab{background:#8c1024;border-top:0}
 body.xmas .tab a{color:rgba(251,233,233,.72)}
 body.xmas .tab a.on{color:#f3d995}
 body.xmas .tab a.due::after{background:#f3d995;box-shadow:0 0 0 2px #8c1024}
+/* 확인할 것 표시 점: 더 크고 또렷하게 */
+.tab a.due::after{width:11px;height:11px;top:3px;background:#e0182d;box-shadow:0 0 0 2.5px #fff;animation:duep 2s ease-in-out infinite}
+body.xmas .tab a.due::after{background:#fff;box-shadow:0 0 0 2.5px #f3d995,0 0 8px rgba(255,255,255,.8)}
+@keyframes duep{0%,100%{transform:scale(1)}50%{transform:scale(1.18)}}
+@media(prefers-reduced-motion:reduce){.tab a.due::after{animation:none}}
+.me-chip.out{border:0;font:inherit;font-size:14px;font-weight:700;color:var(--mut);cursor:pointer;margin-left:6px}
+@media(max-width:420px){.me-chip.out{padding:0 10px!important;font-size:13px;margin-left:4px}.me-chip.adm span{display:none}.me-chip.adm{padding-right:3px}}
