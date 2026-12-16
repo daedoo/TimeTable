@@ -810,7 +810,7 @@ function openNote(n, reload) {
     if (e.target.closest('[data-ne]')) { s.close(); noteForm(n, reload); return; }
     if (e.target.closest('[data-nd]')) { if (!await ask('이 노트를 지울까요?', '삭제', true)) return; try { await api('noteDelete', { nid: n.nid }); s.close(); reload && reload(); } catch (x) { toast(x.message); } return; }
     const f = e.target.closest('[data-f]'); if (!f) return;
-    try { toast('받는 중…'); const d = await api('file', { fid: f.dataset.f }); const a = document.createElement('a'); a.href = 'data:' + d.mime + ';base64,' + d.data; a.download = d.name; a.click(); } catch (x) { toast(x.message); }
+    try { toast('받는 중…'); await download(f.dataset.f); } catch (x) { toast(x.message); }
   });
 }
 function noteForm(n, done, pre) {
@@ -828,7 +828,7 @@ function noteForm(n, done, pre) {
     { saveText: n ? '저장' : '올리기', save: async v => {
       const clips = $('#n-clips', v).value.split('\n').map(l => l.trim()).filter(Boolean).map(l => { const m = l.match(/^([\d:]+)\s*[-~]\s*([\d:]+)\s*(.*)$/); if (!m) throw new Error('클립 줄을 확인해 주세요: ' + l); const a = tSec(m[1]), b = tSec(m[2]); if (!(b > a)) throw new Error('끝 시간이 시작보다 늦어야 해요: ' + l); return { s: a, e: b, t: m[3] || '구간' }; });
       const fs = [...$('#n-f', v).files]; if (fs.some(f => f.size > 20 * 1024 * 1024)) throw new Error('20MB가 넘는 파일이 있어요.');
-      const files = await Promise.all(fs.map(f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res({ name: f.name, mime: f.type || 'application/octet-stream', data: String(r.result).split(',')[1] }); r.onerror = rej; r.readAsDataURL(f); })));
+      const files = await packFiles(fs);
       await api('noteSave', { nid: n ? n.nid : '', book: $('#n-book', v).value, seq: +$('#n-seq', v).value, title: $('#n-title', v).value, body: $('#n-body', v).value, video: $('#n-video', v).value.trim(), clips, files, remove: $$('.rmf:checked', v).map(i => i.value) });
       toast(n ? '고쳤어요' : '올렸어요'); done && done();
     } });
@@ -1329,7 +1329,7 @@ function postForm(p, done) {
     { saveText: isNew ? '올리기' : '저장', save: async v => {
       const fs = [...$('#b-f', v).files];
       if (fs.some(f => f.size > 20 * 1024 * 1024)) throw new Error('20MB가 넘는 파일이 있어요.');
-      const files = await Promise.all(fs.map(f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res({ name: f.name, mime: f.type || 'application/octet-stream', data: String(r.result).split(',')[1] }); r.onerror = rej; r.readAsDataURL(f); })));
+      const files = await packFiles(fs);
       if (isNew) { await api('postSave', { cat: $('#b-c', v).value, title: $('#b-t', v).value, body: $('#b-b', v).value, files }); toast('올렸어요'); }
       else {
         try { await api('postUpdate', { pid: p.pid, cat: $('#b-c', v).value, title: $('#b-t', v).value, body: $('#b-b', v).value, files, remove: $$('.rmf:checked', v).map(i => i.value) }); }
@@ -1391,8 +1391,19 @@ async function vBoard() {
     });
   };
 }
+/* 첨부 올리기: 새 서버(Cloudflare)는 파일을 그대로 올리고, 예전 서버(Apps Script)는 글자로 바꿔 보내요 */
+const WORKER = () => CFG.api && !/script\.google/.test(CFG.api);
+async function packFiles(fs) {
+  if (WORKER()) return Promise.all(fs.map(async f => {
+    const r = await fetch(CFG.api.replace(/\/$/, '') + '/up', { method: 'POST', headers: { 'x-token': S.token || '', 'x-name': encodeURIComponent(f.name), 'content-type': f.type || 'application/octet-stream' }, body: f });
+    const j = await r.json(); if (!j.ok) throw new Error(j.error || '파일을 올리지 못했어요.');
+    return { name: f.name, mime: f.type || 'application/octet-stream', fid: j.fid, size: f.size, up: 1 };
+  }));
+  return Promise.all(fs.map(f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res({ name: f.name, mime: f.type || 'application/octet-stream', data: String(r.result).split(',')[1] }); r.onerror = rej; r.readAsDataURL(f); })));
+}
 async function download(fid) {
   const r = await api('file', { fid });
+  if (r.url) { const b = await (await fetch(r.url)).blob(); const u = URL.createObjectURL(b); const a = document.createElement('a'); a.href = u; a.download = r.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); return; }
   const bin = atob(r.data), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
   const url = URL.createObjectURL(new Blob([u], { type: r.mime }));
   const a = document.createElement('a'); a.href = url; a.download = r.name; document.body.append(a); a.click(); a.remove();
