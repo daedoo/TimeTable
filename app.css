@@ -474,3 +474,5 @@ body.xmas .hcta{background:#f3d995;color:#7d1424}
 .inst .r{gap:12px}.insti{width:44px;height:44px;border-radius:11px;flex:none}
 .insol{margin:4px 0 0;padding:0 0 0 22px;font-size:16px;line-height:1.7}.insol li{margin:6px 0}.insol .ico{display:inline-block;padding:0 6px;border-radius:6px;background:var(--fill)}
 .av0{background:#d4e9e2;color:#1e3932}
+.cfal{display:flex;flex-direction:column;gap:4px;margin-top:10px;background:#fdecea;color:#8a1c1c}.cfal span{font-size:13.5px}.cfal button{align-self:flex-start;margin-top:6px}
+.gauge{height:10px;border-radius:6px;background:var(--fill);overflow:hidden;margin:10px 0 6px}.gauge i{display:block;height:100%;background:var(--tint);border-radius:6px}

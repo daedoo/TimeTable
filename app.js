@@ -1419,7 +1419,8 @@ async function vAdmin(sub) {
   const nowD = new Date(), bookAlert = (nowD.getMonth() === 10 && nowD.getDate() >= 20) || nowD.getMonth() === 11;
   const cnt = d => ({ consults: d ? d.consultsPending || 0 : 0, proposals: d ? d.proposals.filter(p => p.status === '검토 중').length : 0, makeups: d ? (d.makeups || []).filter(x => x.status === '검토 중').length : 0 });
   const tabsHtml = d => ATABS.map(([k, l]) => { const n = cnt(d)[k]; return `<button class="chip" data-t="${k}" aria-pressed="${k === S.admTab}">${l}${n ? ` <span class="cnt">${n}</span>` : ''}</button>`; }).join('');
-  $('#view').innerHTML = `<h1 class="lt">관리</h1>${bookAlert ? `<div class="notice" style="margin-top:10px">📚 내년 EBS 교재를 확인할 때예요. 개정·출간 여부를 보고 Claude에게 교재·목차·표지 갱신을 요청해 주세요.</div>` : ''}<div class="chips" id="atabs" style="margin-top:8px">${tabsHtml(cache.get('c_adm'))}</div><div id="apane"><div class="spin"></div></div>`;
+  $('#view').innerHTML = `<h1 class="lt">관리</h1><div id="cfalert"></div>${bookAlert ? `<div class="notice" style="margin-top:10px">📚 내년 EBS 교재를 확인할 때예요. 개정·출간 여부를 보고 Claude에게 교재·목차·표지 갱신을 요청해 주세요.</div>` : ''}<div class="chips" id="atabs" style="margin-top:8px">${tabsHtml(cache.get('c_adm'))}</div><div id="apane"><div class="spin"></div></div>`;
+  cfAlerts($('#cfalert'));
   $('#atabs').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; location.hash = b.dataset.t === 'plan' ? '#plan' : b.dataset.t === 'notes' ? '#notes' : '#admin/' + b.dataset.t; };
   const my = SEQ, old = cache.get('c_adm');
   const P = { prep: aPrep, consults: aConsults, reports: aReports, recall: aRecall, members: aMembers, classes: aClasses, proposals: aProposals, makeups: aMakeups, attendance: aAttendance, billing: aBilling, exams: aExams, board: aBoard, settings: aSettings }[S.admTab] || aMembers;
@@ -1621,9 +1622,19 @@ async function aBoard(el) {
   };
 }
 
+/* Cloudflare 알림(요금·사용량)과 저장 공간: 새 서버에서만 */
+async function cfAlerts(box, withStorage) {
+  if (!box || !WORKER()) return;
+  let r; try { r = await api('alerts'); } catch (e) { return; }
+  if (!document.contains(box)) return;
+  const gb = n => (n / 1024 ** 3).toFixed(n < 1024 ** 3 ? 2 : 1) + 'GB', pct = Math.min(100, r.storage.used / r.storage.free * 100);
+  box.innerHTML = (r.alerts.length && !withStorage ? `<div class="notice cfal"><b>⚠️ Cloudflare 알림 ${r.alerts.length}건</b>${r.alerts.slice(0, 3).map(a => `<span>${esc(a.at)} · ${esc(a.text)}</span>`).join('')}<button class="btn sm sec" id="cfclr">확인했어요</button></div>` : '')
+    + (withStorage ? `<div class="g" style="margin-top:14px"><div class="r col"><span class="l">파일 저장 공간 <small>무료 10GB · 9.5GB에서 새 사진·첨부를 막아요</small></span><div class="gauge"><i style="width:${pct.toFixed(1)}%"></i></div><small style="color:var(--mut)">${gb(r.storage.used)} 사용 중 (${pct.toFixed(1)}%)</small></div></div>` : '');
+  const c = $('#cfclr', box); if (c) c.onclick = async () => { try { await api('alertClear'); cfAlerts(box, withStorage); } catch (e) { toast(e.message); } };
+}
 function aSettings(el) {
   const s = S.adm.settings;
-  el.innerHTML = `${installCard() ? `<div style="margin-top:14px">${installCard()}</div>` : ''}<div class="hd">교습비</div>
+  el.innerHTML = `<div id="cfst"></div>${installCard() ? `<div style="margin-top:14px">${installCard()}</div>` : ''}<div class="hd">교습비</div>
     <div class="g"><div class="r"><label for="s-1">초등</label><input id="s-1" inputmode="numeric" value="${esc(s.rate_초)}"><span class="v">원/분</span></div>
     <div class="r"><label for="s-2">중등</label><input id="s-2" inputmode="numeric" value="${esc(s.rate_중)}"><span class="v">원/분</span></div>
     <div class="r"><label for="s-3">고등</label><input id="s-3" inputmode="numeric" value="${esc(s.rate_고)}"><span class="v">원/분</span></div>
@@ -1644,6 +1655,7 @@ function aSettings(el) {
     <div class="hd">등원 태블릿</div>
     <div class="g"><a class="r" href="kiosk.html"><span class="l">등원 화면 열기<small>태블릿에서 이 주소를 열고, 처음 한 번 관리자 로그인으로 등록해요.</small></span><span class="chev"></span></a></div>
     <div class="g" style="margin-top:24px"><button class="r" id="out"><span class="l" style="color:var(--red)">로그아웃</span></button></div>`;
+  cfAlerts($('#cfst', el), true);
   $('#ssave', el).onclick = async () => {
     try { await api('settingsSave', { rate_초: $('#s-1').value.trim(), rate_중: $('#s-2').value.trim(), rate_고: $('#s-3').value.trim(), material: $('#s-4').value.trim(), gridStart: $('#s-5').value, gridEnd: $('#s-6').value, days: $('#s-7').value.replace(/\s/g, ''), writingOpen: $('#s-8').value }); toast('저장했어요'); reloadAdm(); } catch (x) { toast(x.message); }
   };
