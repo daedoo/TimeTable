@@ -1065,8 +1065,8 @@ function chrome(route) {
   if (S.role === 'member' && S.me) nr.innerHTML = `<a class="me-chip${S.me.profile.photo ? '' : ' np'}" href="#my">${S.me.profile.photo ? `<img src="${S.me.profile.photo}" alt="">` : ''}${esc(S.me.profile.name)}</a>`;
   else if (S.role === 'admin') { nr.innerHTML = `<a class="me-chip adm" href="#admin"><img src="face-dark.png" alt=""><span>관리자</span></a><button class="me-chip out" id="navout" style="padding-left:12px">로그아웃</button>`; $('#navout').onclick = async () => { if (!await ask('로그아웃할까요?', '로그아웃')) return; try { await api('logout'); } catch (e) {} logoutLocal(); location.hash = '#home'; chrome('home'); }; }
   else nr.innerHTML = `<a class="lk" href="#consult">상담</a><a class="me-chip" href="#login" style="padding-left:12px">로그인</a>`;
-  const tabs = S.role === 'member' ? [['home', '시간표', 'tt'], ['progress', '이번 주', 'pg'], ['notes', '노트', 'nt'], ['apply', '보강·결석', 'pr'], ['my', '마이', 'my'], ['board', '자료실', 'bd']]
-    : S.role === 'admin' ? [['home', '시간표', 'tt'], ['progress', '이번 주', 'pg'], ['notes', '노트', 'nt'], ['admin', '관리', 'ad'], ['board', '자료실', 'bd']]
+  const tabs = S.role === 'member' ? [['home', '시간표', 'tt'], ['progress', '이번 주', 'pg'], ['notes', '노트', 'nt'], ['apply', '보강·결석', 'pr'], ['my', '마이', 'my'], ['board', '자료실', 'bd'], ['about', '대표 소개', 'ab']]
+    : S.role === 'admin' ? [['home', '시간표', 'tt'], ['progress', '이번 주', 'pg'], ['notes', '노트', 'nt'], ['admin', '관리', 'ad'], ['board', '자료실', 'bd'], ['about', '대표 소개', 'ab']]
     : [['home', '시간표', 'tt'], ['progress', '이번 주', 'pg'], ['about', '대표 소개', 'ab'], ['login', '로그인', 'in']];
   const due = S.role === 'member' && S.me && toBuy(S.me.profile);
   $('#tab').innerHTML = tabs.map(([r, l, i]) => `<a href="${r === 'books' ? 'books.html' : '#' + r}" class="${r === route ? 'on' : ''}${(r === 'my' && (due || recallNew())) || (r === 'notes' && S.role === 'member' && missedNotes().length) ? ' due' : ''}" ${r === route ? 'aria-current="page"' : ''}><svg viewBox="0 0 26 26">${ICON[i]}</svg>${l}</a>`).join('');
@@ -1779,15 +1779,13 @@ function matesSheet(c) {
     <p class="foot">우리 아이가 듣는 반의 친구만 보여요.</p>`);
 }
 
-/* ── 대표 소개 · 찾아오는 길 ── */
-const ADDR = '경기 안양시 동안구 부림로 48 초원아파트 상가동 302호', ADDR_Q = '경기 안양시 동안구 부림로 48';
+/* ── 대표 소개 ── */
 const TV = ['mxP9zCYE7Ao', '2QunZ8XCSEw', '6_-2H2MUyw8', 'hsd0A7IOnNc', 'Gn0iWkBj5Og', 'zUJd9u1m2_Y', 'XwhypBEQrSs', 'Hm5ArOdt0oQ', 'lYjhYXQWYH8', 'Lj96BvAlUXg', '1xH4m-oh3Co', 'VmTp1GVUaaQ', 'xioCYh5bgzc', 'G9ZVTTrFWK0', 'rWDREBNkuhI'];
 const CAREER = [
   ['지금', [['샘이 깊은 국어 교습소 대표', '안양 · 초4 – 고3 국어']]],
   ['가르친 곳', [['기파랑문해원 강사', ''], ['정동민국어논술 강사', ''], ['씨큐브코딩(CMS 코딩) 강사', '']]],
   ['기자', [['뉴스토마토 금융부 방송 기자', '방송 리포트 출연'], ['국회 정무위원회 장기 출입기자', '국회 출입기자 교육 수료'], ['국민의당 출입기자', ''], ['금융경제신문 금융부 기자', '']]],
-  ['학력', [['전북대학교 경제학과 졸업', '']]],
-  ['그 밖에', [['해병대 병장 만기 전역', '']]]
+  ['학력', [['전북대학교 경제학과 졸업', ''], ['신성고등학교 졸업', '']]]
 ];
 const tvThumb = id => `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
 function tvTitle(id, el) {
@@ -1795,34 +1793,21 @@ function tvTitle(id, el) {
   fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent('https://youtu.be/' + id)}`).then(r => r.ok ? r.json() : null).then(j => { if (j && j.title) { store.set(k, j.title); if (document.contains(el)) el.textContent = j.title; } }).catch(() => {});
 }
 function vAbout() {
-  const mapUrl = 'https://map.naver.com/p/search/' + encodeURIComponent(ADDR_Q);
   $('#view').innerHTML = `<section class="ab-hero"><span class="ab-face"><img src="face-dark.png" alt=""></span><div><p class="hey">대표 소개</p><h1>최진영</h1><p class="ab-role">샘이 깊은 국어 교습소 대표</p></div></section>
-    <blockquote class="ab-q">기사를 쓰던 눈으로<br>글을 읽고 쓰는 법을 가르칩니다.</blockquote>
-    <div class="ab-why">
-      <div><b>읽는 눈</b><p>금융·경제와 국회를 오래 취재하며 어려운 글을 매일 읽고 풀어 썼어요. 낯선 비문학 지문도 차근차근 뜯어 읽게 도와요.</p></div>
-      <div><b>쓰는 손</b><p>기사는 짧고 정확해야 해요. 그 훈련을 수행평가와 논술 글쓰기에 그대로 옮겨요.</p></div>
-      <div><b>전하는 말</b><p>방송 기자로 카메라 앞에서 리포트를 했어요. 핵심을 또렷하게 말하는 법까지 함께 가르쳐요.</p></div>
-    </div>
     <h2 class="hd">방송 리포트<span class="sp"></span><small style="font-weight:500;color:var(--mut);font-size:13px">뉴스토마토 금융부 시절</small></h2>
     <div class="tv" id="tv"><button class="tv-play" data-tv="${TV[0]}" aria-label="영상 재생"><img src="${tvThumb(TV[0])}" alt=""><i></i></button></div>
     <p class="tv-t" id="tvt">방송 리포트</p>
     <div class="tv-rail" id="tvr">${TV.map((id, i) => `<button class="tv-th${i ? '' : ' on'}" data-tvs="${id}" aria-label="${i + 1}번째 영상"><img src="https://i.ytimg.com/vi/${id}/mqdefault.jpg" alt="" loading="lazy"><span>${String(i + 1).padStart(2, '0')}</span></button>`).join('')}</div>
     <h2 class="hd">약력</h2>
-    <div class="ab-cv">${CAREER.map(([g, L]) => `<div class="cv-g"><p class="cv-h">${g}</p>${L.map(([t, s]) => `<div class="cv-i"><b>${esc(t)}</b>${s ? `<small>${esc(s)}</small>` : ''}</div>`).join('')}</div>`).join('')}</div>
-    <h2 class="hd" id="way">찾아오는 길</h2>
-    <div class="way"><a class="way-map" href="${mapUrl}" target="_blank" rel="noopener" aria-label="네이버 지도에서 보기"><span class="pin"></span><b>샘이 깊은 국어</b><small>초원아파트 상가동 3층 302호</small><em>네이버 지도에서 보기 ›</em></a>
-      <div class="g"><div class="r"><span class="l">주소<small>${ADDR}</small></span><button class="btn sm sec" id="cpa">복사</button></div>
-      <a class="r" href="tel:01037070531"><span class="l">전화<small>010-3707-0531</small></span><span class="v" style="color:var(--tint)">전화하기</span></a></div>
-      <div class="stack" style="margin-top:12px"><a class="btn" href="${mapUrl}" target="_blank" rel="noopener">네이버 지도로 길찾기</a>${S.role ? '' : '<a class="btn sec" href="#consult">상담 신청하기</a>'}</div></div>`;
+    <div class="ab-cv">${CAREER.map(([g, L]) => `<div class="cv-g"><p class="cv-h">${g}</p>${L.map(([t, s]) => `<div class="cv-i"><b>${esc(t)}</b>${s ? `<small>${esc(s)}</small>` : ''}</div>`).join('')}</div>`).join('')}</div>`;
   const play = id => { $('#tv').innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0&playsinline=1" title="방송 리포트" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`; };
   const pick = (id, go) => { $$('#tvr [data-tvs]').forEach(b => b.classList.toggle('on', b.dataset.tvs === id)); $('#tvt').textContent = '방송 리포트'; tvTitle(id, $('#tvt')); if (go) play(id); else $('#tv').innerHTML = `<button class="tv-play" data-tv="${id}" aria-label="영상 재생"><img src="${tvThumb(id)}" alt=""><i></i></button>`; };
   tvTitle(TV[0], $('#tvt'));
   $('#view').onclick = e => {
     const p = e.target.closest('[data-tv]'); if (p) { play(p.dataset.tv); return; }
     const t = e.target.closest('[data-tvs]'); if (t) { pick(t.dataset.tvs, true); $('#tv').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
-    if (e.target.closest('#cpa')) { (navigator.clipboard ? navigator.clipboard.writeText(ADDR) : Promise.reject()).then(() => toast('주소를 복사했어요')).catch(() => toast(ADDR)); }
   };
-  if (location.hash === '#about/way') setTimeout(() => $('#way').scrollIntoView({ block: 'start' }), 50);
+  window.scrollTo(0, 0);
 }
 
 /* ── 관리: 신청함 (결석 · 보강 · 수업 제안 한 곳에서) ── */
