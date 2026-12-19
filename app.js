@@ -1443,12 +1443,30 @@ const memberOpts = sel => opt(S.adm.members.filter(m => m.status !== '탈퇴').m
 
 const sibs = m => m && m.family && S.adm ? S.adm.members.filter(x => x.family === m.family && x.id !== m.id) : [];
 function aMembers(el) {
-  const ms = S.adm.members;
-  el.innerHTML = `<div class="hd">회원 ${ms.length}명<span class="sp"></span><small style="color:var(--mut);font-weight:500;font-size:13px">매년 1월 1일 자동 진급</small><button class="btn sm" id="add">+ 회원 추가</button></div>
-  <div class="g scroll"><table class="lst"><thead><tr><th>이름</th><th>학교·학년</th><th>아이디</th><th>비밀번호</th><th>학부모 연락처</th><th>상태</th></tr></thead><tbody>
-  ${ms.map((m, i) => `<tr data-i="${i}" style="cursor:pointer"><td><b>${esc(m.name)}</b>${sibs(m).length ? ` <span class="pill sib">형제 ${esc(sibs(m).map(x => x.name).join('·'))}</span>` : ''}${m.memo ? `<br><small style="color:var(--mut)">${esc(m.memo.slice(0, 30))}</small>` : ''}</td><td>${esc(m.label)} <small style="color:var(--mut)">${esc(m.level)}</small></td><td>${esc(m.id)}</td><td class="num"><b>${esc(m.pin)}</b></td><td>${esc(m.phone)}</td><td>${esc(m.status || '재원')}</td></tr>`).join('') || '<tr><td colspan="6"><div class="empty">아직 회원이 없어요. ‘회원 추가’로 시작하세요.</div></td></tr>'}
+  const all = S.adm.members, t = today(), F = S.mf = S.mf || { st: '수업 중', gr: '', sc: '', pub: '', cl: '', q: '' };
+  const live = S.adm.classes.filter(c => (!c.from || c.from <= t) && (!c.to || t <= c.to));
+  const inCls = id => live.filter(c => String(c.members || '').split(',').map(x => x.trim()).includes(id));
+  const gk = m => (m.level || '') + (m.grade || ''), ord = { 초: 0, 중: 1, 고: 2 };
+  const uniq = f => [...new Set(all.filter(m => m.status !== '탈퇴').map(f).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko'));
+  const grades = [...new Set(all.filter(m => m.status !== '탈퇴').map(gk).filter(Boolean))].sort((a, b) => (ord[a[0]] ?? 9) - (ord[b[0]] ?? 9) || a.localeCompare(b, 'ko'));
+  const pass = m => (F.st === '전체' || (F.st === '수업 중' ? m.status === '재원' && inCls(m.id).length : m.status === F.st))
+    && (!F.gr || gk(m) === F.gr) && (!F.sc || m.school === F.sc) && (!F.pub || (F.pub === '(미입력)' ? !m.publisher : m.publisher === F.pub))
+    && (!F.cl || inCls(m.id).some(c => c.cid === F.cl)) && (!F.q || (m.name + m.id + (m.phone || '')).includes(F.q));
+  const sel = (k, label, L) => `<select data-f="${k}" aria-label="${label}"><option value="">${label} 전체</option>${L.map(([v, l]) => `<option value="${esc(v)}"${F[k] === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  const cnt = st => all.filter(m => st === '전체' || (st === '수업 중' ? m.status === '재원' && inCls(m.id).length : m.status === st)).length;
+  const ms = all.filter(pass), on = F.gr || F.sc || F.pub || F.cl || F.q;
+  el.innerHTML = `<div class="hd">회원 ${ms.length}명<small style="color:var(--mut);font-weight:500;font-size:13px;margin-left:6px">/ 전체 ${all.length}</small><span class="sp"></span><button class="btn sm" id="add">+ 회원 추가</button></div>
+  <div class="chips" id="mst">${['수업 중', '재원', '휴원', '탈퇴', '전체'].map(k => `<button class="chip" data-st="${k}" aria-pressed="${F.st === k}">${k === '탈퇴' ? '퇴원' : k} <small class="bcn">${cnt(k)}</small></button>`).join('')}</div>
+  <div class="mflt">${sel('gr', '학년', grades.map(g => [g, g + '학년']))}${sel('sc', '학교', uniq(m => m.school).map(x => [x, x]))}${sel('pub', '출판사', uniq(m => m.publisher).map(x => [x, x]).concat([['(미입력)', '출판사 미입력']]))}${sel('cl', '수업', live.slice().sort((a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day) || min(a.start) - min(b.start)).map(c => [c.cid, `${c.day} ${c.start} ${c.title}`]))}
+    <input type="search" data-f="q" placeholder="이름·아이디·연락처" value="${esc(F.q)}">${on ? '<button class="btn sm sec" id="mfr">필터 지우기</button>' : ''}</div>
+  <div class="g scroll"><table class="lst"><thead><tr><th>이름</th><th>학교·학년</th><th>아이디</th><th>비밀번호</th><th>출판사</th><th>학부모 연락처</th><th>상태</th></tr></thead><tbody>
+  ${ms.length ? '' : '<tr><td colspan="7" class="empty">조건에 맞는 학생이 없어요.</td></tr>'}${ms.map((m, i) => `<tr data-i="${i}" style="cursor:pointer"><td><b>${esc(m.name)}</b>${sibs(m).length ? ` <span class="pill sib">형제 ${esc(sibs(m).map(x => x.name).join('·'))}</span>` : ''}${m.memo ? `<br><small style="color:var(--mut)">${esc(m.memo.slice(0, 30))}</small>` : ''}</td><td>${esc(m.label)} <small style="color:var(--mut)">${esc(m.level)}</small></td><td>${esc(m.id)}</td><td class="num"><b>${esc(m.pin)}</b></td><td>${esc(m.publisher || '')}</td><td>${esc(m.phone)}</td><td>${esc(m.status || '재원')}</td></tr>`).join('') || '<tr><td colspan="6"><div class="empty">아직 회원이 없어요. ‘회원 추가’로 시작하세요.</div></td></tr>'}
   </tbody></table></div><p class="foot">비밀번호(4자리)는 태블릿 등원 번호와 같아요. 비워 두고 저장하면 겹치지 않게 자동으로 만들어져요.<br>학년은 매년 1월 1일에 한 학년씩 올라가요. 초6·중3은 다음 학교급 1학년이 되면서 학교 이름이 비워지니, 새 학교를 넣어 주세요.</p>`;
   $('#add', el).onclick = () => memberForm();
+  $('#mst', el).onclick = e => { const b = e.target.closest('[data-st]'); if (b) { F.st = b.dataset.st; aMembers(el); } };
+  $$('select[data-f]', el).forEach(x => x.onchange = () => { F[x.dataset.f] = x.value; aMembers(el); });
+  const q = $('input[data-f="q"]', el); let qt; q.oninput = () => { clearTimeout(qt); qt = setTimeout(() => { F.q = q.value.trim(); aMembers(el); const n = $('input[data-f="q"]', el); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 350); };
+  const r = $('#mfr', el); if (r) r.onclick = () => { Object.assign(F, { gr: '', sc: '', pub: '', cl: '', q: '' }); aMembers(el); };
   $('tbody', el).onclick = e => { const tr = e.target.closest('[data-i]'); if (tr) memberForm(ms[+tr.dataset.i]); };
 }
 function memberPhoto(s, m) {
@@ -1780,32 +1798,34 @@ function matesSheet(c) {
 }
 
 /* ── 대표 소개 ── */
-const TV = ['mxP9zCYE7Ao', '2QunZ8XCSEw', '6_-2H2MUyw8', 'hsd0A7IOnNc', 'Gn0iWkBj5Og', 'zUJd9u1m2_Y', 'XwhypBEQrSs', 'Hm5ArOdt0oQ', 'lYjhYXQWYH8', 'Lj96BvAlUXg', '1xH4m-oh3Co', 'VmTp1GVUaaQ', 'xioCYh5bgzc', 'G9ZVTTrFWK0', 'rWDREBNkuhI'];
+const TV = [['Gn0iWkBj5Og', '뉴스분석 - 연대보증, 다 폐지된 게 아니라고? 부작용까지?'], ['hsd0A7IOnNc', '뉴스분석 - 금융권 협업 부재에 지체되는 혁신금융'], ['mxP9zCYE7Ao', '농협 하나로마트 최초 일제 불매운동 동참...이례적'], ['2QunZ8XCSEw', '카드업계, VAN 수수료...일방적 인하 여전'],
+  ['6_-2H2MUyw8', '갈 길 급한 혁신금융...뭉그적 금융사에 "속 탄다"'], ['Hm5ArOdt0oQ', "오픈뱅킹 이용기관 보안점검...비용 걸림돌은 '추경'"], ['1xH4m-oh3Co', '혁신금융 선정 6개 기업...빅데이터 다수 포함'], ['xioCYh5bgzc', '경실련, 금융 빅테이터 플랫폼 개인정보 유출 우려'],
+  ['G9ZVTTrFWK0', '금융권에 불어닥친 수평관계, 의외로 반응이?!'], ['lYjhYXQWYH8', '키코(K.I.K.O.) 중소기업은 손해만 볼 뿐..아무런 힘도..없네요'], ['rWDREBNkuhI', '2019 여신금융협회 회장후보..벌써 치열하네요.'], ['zUJd9u1m2_Y', '금융권, 독거노인 돕기 앞장...사회적 책임 일환'],
+  ['XwhypBEQrSs', '농협, 대학생 농촌봉사단 통해 농업가치 제고'], ['Lj96BvAlUXg', '농협중앙회 장애인고용 솔선수범'], ['VmTp1GVUaaQ', '최기철의 뉴스카페 (2019.6.12)']];
 const CAREER = [
   ['지금', [['샘이 깊은 국어 교습소 대표', '안양 · 초4 – 고3 국어']]],
   ['가르친 곳', [['기파랑문해원 강사', ''], ['정동민국어논술 강사', ''], ['씨큐브코딩(CMS 코딩) 강사', '']]],
-  ['기자', [['뉴스토마토 금융부 방송 기자', '방송 리포트 출연'], ['국회 정무위원회 장기 출입기자', '국회 출입기자 교육 수료'], ['국민의당 출입기자', ''], ['금융경제신문 금융부 기자', '']]],
+  ['기자', [['뉴스토마토 금융부 방송 기자', '방송 리포트 출연'], ['국회 정무위원회 장기 출입기자', '국회 출입기자 교육 수료'], ['국민의당 출입기자', ''], ['금융경제신문 금융부 기자', ''], ['테크월드 기자', '']]],
   ['학력', [['전북대학교 경제학과 졸업', ''], ['신성고등학교 졸업', '']]]
 ];
 const tvThumb = id => `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
-function tvTitle(id, el) {
-  const k = 'saem_tv_' + id, c = store.get(k); if (c) { el.textContent = c; return; }
-  fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent('https://youtu.be/' + id)}`).then(r => r.ok ? r.json() : null).then(j => { if (j && j.title) { store.set(k, j.title); if (document.contains(el)) el.textContent = j.title; } }).catch(() => {});
-}
 function vAbout() {
-  $('#view').innerHTML = `<section class="ab-hero"><span class="ab-face"><img src="face-dark.png" alt=""></span><div><p class="hey">대표 소개</p><h1>최진영</h1><p class="ab-role">샘이 깊은 국어 교습소 대표</p></div></section>
-    <h2 class="hd">방송 리포트<span class="sp"></span><small style="font-weight:500;color:var(--mut);font-size:13px">뉴스토마토 금융부 시절</small></h2>
-    <div class="tv" id="tv"><button class="tv-play" data-tv="${TV[0]}" aria-label="영상 재생"><img src="${tvThumb(TV[0])}" alt=""><i></i></button></div>
-    <p class="tv-t" id="tvt">방송 리포트</p>
-    <div class="tv-rail" id="tvr">${TV.map((id, i) => `<button class="tv-th${i ? '' : ' on'}" data-tvs="${id}" aria-label="${i + 1}번째 영상"><img src="https://i.ytimg.com/vi/${id}/mqdefault.jpg" alt="" loading="lazy"><span>${String(i + 1).padStart(2, '0')}</span></button>`).join('')}</div>
+  const T = id => (TV.find(x => x[0] === id) || [id, '방송 리포트'])[1], first = TV[0][0];
+  $('#view').innerHTML = `<section class="ab-hero"><span class="ab-face"><img src="face-dark.png" alt=""></span><div><p class="hey">대표 소개</p><h1>최진영 <small>대표</small></h1><p class="ab-role">前 뉴스토마토 금융부 방송 기자 · 전북대 경제학과</p></div></section>
+    <div class="tv" id="tv"><button class="tv-play" data-tv="${first}" aria-label="영상 재생"><img src="${tvThumb(first)}" alt=""><i></i></button></div>
+    <p class="tv-t" id="tvt">${esc(T(first))}</p>
+    <div class="tv-more"><b>다른 리포트 ${TV.length - 1}편</b><span>옆으로 넘겨 보세요 <i>›</i></span></div>
+    <div class="tv-wrap"><div class="tv-rail" id="tvr">${TV.map(([id, t], i) => `<button class="tv-th${i ? '' : ' on'}" data-tvs="${id}" aria-label="${esc(t)}"><img src="https://i.ytimg.com/vi/${id}/mqdefault.jpg" alt="" loading="lazy"><span>${String(i + 1).padStart(2, '0')}</span></button>`).join('')}</div><button class="tv-next" id="tvn" aria-label="다음 영상 보기">›</button></div>
     <h2 class="hd">약력</h2>
     <div class="ab-cv">${CAREER.map(([g, L]) => `<div class="cv-g"><p class="cv-h">${g}</p>${L.map(([t, s]) => `<div class="cv-i"><b>${esc(t)}</b>${s ? `<small>${esc(s)}</small>` : ''}</div>`).join('')}</div>`).join('')}</div>`;
-  const play = id => { $('#tv').innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0&playsinline=1" title="방송 리포트" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`; };
-  const pick = (id, go) => { $$('#tvr [data-tvs]').forEach(b => b.classList.toggle('on', b.dataset.tvs === id)); $('#tvt').textContent = '방송 리포트'; tvTitle(id, $('#tvt')); if (go) play(id); else $('#tv').innerHTML = `<button class="tv-play" data-tv="${id}" aria-label="영상 재생"><img src="${tvThumb(id)}" alt=""><i></i></button>`; };
-  tvTitle(TV[0], $('#tvt'));
+  const play = id => { $('#tv').innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0&playsinline=1" title="${esc(T(id))}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`; };
+  const rail = $('#tvr'), nx = $('#tvn'), edge = () => nx.classList.toggle('end', rail.scrollLeft + rail.clientWidth >= rail.scrollWidth - 8);
+  rail.onscroll = edge; edge();
+  nx.onclick = () => rail.scrollBy({ left: rail.clientWidth * .8, behavior: 'smooth' });
+  if (!store.get('saem_tvhint')) { store.set('saem_tvhint', 1); setTimeout(() => { rail.scrollTo({ left: 90, behavior: 'smooth' }); setTimeout(() => rail.scrollTo({ left: 0, behavior: 'smooth' }), 700); }, 900); }
   $('#view').onclick = e => {
     const p = e.target.closest('[data-tv]'); if (p) { play(p.dataset.tv); return; }
-    const t = e.target.closest('[data-tvs]'); if (t) { pick(t.dataset.tvs, true); $('#tv').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+    const t = e.target.closest('[data-tvs]'); if (t) { const id = t.dataset.tvs; $$('#tvr [data-tvs]').forEach(b => b.classList.toggle('on', b === t)); $('#tvt').textContent = T(id); play(id); $('#tv').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
   };
   window.scrollTo(0, 0);
 }
