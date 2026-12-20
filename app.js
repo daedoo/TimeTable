@@ -1809,25 +1809,130 @@ const CAREER = [
   ['학력', [['전북대학교 경제학과 졸업', ''], ['신성고등학교 졸업', '']]]
 ];
 const tvThumb = id => `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+/* 직접 올린 영상: 파일 이름으로 제목과 기본 순서를 맞춰요 (관리 화면에서 바꿀 수 있어요) */
+const TV_ORDER = ['뉴스분석 - 연대보증, 다 폐지된 게 아니라고? 부작용까지?', '뉴스분석 - 금융권 협업 부재에 지체되는 혁신금융', '신용평가사 검증위, 당신의 신용점수를 알아보자', '금융 샌드박스, 혁신금융서비스를 알아보자',
+  '키코(K.I.K.O.) 중소기업은 손해만 볼 뿐.. 아무런 힘도.. 없네요', '2019 여신금융협회 회장후보.. 벌써 치열하네요.', '하나카드, 마일리지 소송 대법원 패소', '카드 수수료 인하 여파... 고용 질 악화, 피해는 또 고스라니',
+  "KB손해보험 노조, '찍퇴' 인사발령 관련 인권위 진정 제기", '금리인하요구권 강화에 대책 마련 나선 은행권', '은행권 비대면 강화...지점은 줄었지만 성적표는 제각각', '갈 길 급한 혁신금융...뭉그적 금융사에 "속 탄다"',
+  '혁신금융 선정 6개 기업...빅데이터 다수 포함', "오픈뱅킹 이용기관 보안점검...비용 걸림돌은 '추경'", '경실련, 금융 빅테이터 플랫폼 개인정보 유출 우려', '카드업계, VAN 수수료...일방적 인하 여전',
+  '금융권에 불어닥친 수평관계, 의외로 반응이?!', '농협 하나로마트 최초 일제 불매운동 동참...이례적', '농협, 대학생 농촌봉사단 통해 농업가치 제고', '농협중앙회 장애인고용 솔선수범'];
+const tvNorm = s => String(s).replace(/\.[a-z0-9]{2,4}$/i, '').replace(/[^0-9A-Za-z가-힣]/g, '');
+const tvMeta = name => { const k = tvNorm(name), i = TV_ORDER.findIndex(t => tvNorm(t) === k); return { title: i > -1 ? TV_ORDER[i] : String(name).replace(/\.[a-z0-9]{2,4}$/i, '').replace(/_+/g, ' ').trim(), rank: i > -1 ? i : 999 }; };
+const tvDur = s => { s = Math.round(s || 0); const m = Math.floor(s / 60); return m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${m}:${String(s % 60).padStart(2, '0')}`; };
+function tvFrame(v) {
+  const w = Math.min(960, v.videoWidth || 960), h = Math.round(w * (v.videoHeight || 540) / (v.videoWidth || 960)), c = document.createElement('canvas');
+  c.width = w; c.height = h; c.getContext('2d').drawImage(v, 0, 0, w, h);
+  return new Promise((res, rej) => { try { c.toBlob(b => b ? res(b) : rej(new Error('장면을 저장하지 못했어요.')), 'image/jpeg', .86); } catch (e) { rej(new Error('장면을 저장하지 못했어요.')); } });
+}
+/* 내 컴퓨터의 영상에서 길이와 기본 썸네일(20% 지점)을 미리 뽑아요 */
+function tvLocal(file) {
+  return new Promise(res => {
+    const v = document.createElement('video'); let end = false; const done = r => { if (end) return; end = true; URL.revokeObjectURL(v.src); res(r); };
+    v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = URL.createObjectURL(file);
+    v.onloadedmetadata = () => { v.currentTime = Math.min(v.duration * .2, 20); };
+    v.onseeked = () => tvFrame(v).then(b => done({ blob: b, dur: v.duration })).catch(() => done({ blob: null, dur: v.duration }));
+    v.onerror = () => done({ blob: null, dur: 0 }); setTimeout(() => done({ blob: null, dur: v.duration || 0 }), 20000);
+  });
+}
+function upXHR(blob, name, onp) {
+  return new Promise((res, rej) => {
+    const x = new XMLHttpRequest(); x.open('POST', CFG.api.replace(/\/$/, '') + '/up');
+    x.setRequestHeader('x-token', S.token || ''); x.setRequestHeader('x-name', encodeURIComponent(name)); x.setRequestHeader('content-type', blob.type || 'application/octet-stream');
+    if (onp) x.upload.onprogress = e => e.lengthComputable && onp(e.loaded / e.total);
+    x.onload = () => { try { const j = JSON.parse(x.responseText); j.ok ? res(j.fid) : rej(new Error(j.error || '올리지 못했어요.')); } catch (e) { rej(new Error('올리지 못했어요.')); } };
+    x.onerror = () => rej(new Error('인터넷 연결을 확인해 주세요.')); x.send(blob);
+  });
+}
 function vAbout() {
-  const T = id => (TV.find(x => x[0] === id) || [id, '방송 리포트'])[1], first = TV[0][0];
-  $('#view').innerHTML = `<section class="ab-hero"><span class="ab-face"><img src="face-dark.png" alt=""></span><div><p class="hey">대표 소개</p><h1>최진영 <small>대표</small></h1></div></section>
-    <div class="tv" id="tv"><button class="tv-play" data-tv="${first}" aria-label="영상 재생"><img src="${tvThumb(first)}" alt=""><i></i></button></div>
-    <p class="tv-t" id="tvt">${esc(T(first))}</p>
-    <div class="tv-more"><b>다른 리포트 ${TV.length - 1}편</b><span>옆으로 넘겨 보세요 <i>›</i></span></div>
-    <div class="tv-wrap"><div class="tv-rail" id="tvr">${TV.map(([id, t], i) => `<button class="tv-th${i ? '' : ' on'}" data-tvs="${id}" aria-label="${esc(t)}"><img src="https://i.ytimg.com/vi/${id}/mqdefault.jpg" alt="" loading="lazy"><span>${String(i + 1).padStart(2, '0')}</span></button>`).join('')}</div><button class="tv-next" id="tvn" aria-label="다음 영상 보기">›</button></div>
+  const own = cache.get('c_tv');
+  $('#view').innerHTML = `<section class="ab-hero"><span class="ab-face"><img src="face-dark.png" alt=""></span><div><p class="hey">대표 소개</p><h1>최진영 <small>대표</small></h1></div>${S.role === 'admin' ? '<button class="btn sm sec" id="tvm" style="margin-left:auto">영상 관리</button>' : ''}</section>
+    <div id="tvbox"></div>
     <h2 class="hd">약력</h2>
     <div class="ab-cv">${CAREER.map(([g, L]) => `<div class="cv-g"><p class="cv-h">${g}</p>${L.map(([t, s]) => `<div class="cv-i"><b>${esc(t)}</b>${s ? `<small>${esc(s)}</small>` : ''}</div>`).join('')}</div>`).join('')}</div>`;
-  const play = id => { $('#tv').innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0&playsinline=1" title="${esc(T(id))}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`; };
-  const rail = $('#tvr'), nx = $('#tvn'), edge = () => nx.classList.toggle('end', rail.scrollLeft + rail.clientWidth >= rail.scrollWidth - 8);
-  rail.onscroll = edge; edge();
-  nx.onclick = () => rail.scrollBy({ left: rail.clientWidth * .8, behavior: 'smooth' });
-  if (!store.get('saem_tvhint')) { store.set('saem_tvhint', 1); setTimeout(() => { rail.scrollTo({ left: 90, behavior: 'smooth' }); setTimeout(() => rail.scrollTo({ left: 0, behavior: 'smooth' }), 700); }, 900); }
-  $('#view').onclick = e => {
-    const p = e.target.closest('[data-tv]'); if (p) { play(p.dataset.tv); return; }
-    const t = e.target.closest('[data-tvs]'); if (t) { const id = t.dataset.tvs; $$('#tvr [data-tvs]').forEach(b => b.classList.toggle('on', b === t)); $('#tvt').textContent = T(id); play(id); $('#tv').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
-  };
+  tvDraw(own && own.videos && own.videos.length ? own.videos : null);
+  if (S.role === 'admin') $('#tvm').onclick = () => tvManage();
   window.scrollTo(0, 0);
+  api('tv').then(d => { cache.set('c_tv', d); if (location.hash.startsWith('#about') && JSON.stringify(d) !== JSON.stringify(own) && !$('#tv video, #tv iframe')) tvDraw(d.videos.length ? d.videos : null); }).catch(() => {});
+}
+/* 영상이 올라가 있으면 그걸로, 아니면 유튜브 링크로 */
+function tvDraw(vs) {
+  const L = vs ? vs.map(v => ({ k: v.vid, t: v.title, img: v.poster, big: v.poster, dur: v.dur, src: v.url }))
+    : TV.map(([id, t]) => ({ k: id, t, img: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`, big: tvThumb(id), yt: id }));
+  const box = $('#tvbox'); if (!box || !L.length) return;
+  const cover = x => `<button class="tv-play" data-tv="${esc(x.k)}" aria-label="영상 재생">${x.big ? `<img src="${esc(x.big)}" alt="">` : ''}<i></i></button>`;
+  box.innerHTML = `<div class="tv" id="tv">${cover(L[0])}</div><p class="tv-t" id="tvt">${esc(L[0].t)}</p>
+    ${L.length > 1 ? `<div class="tv-more"><b>다른 리포트 ${L.length - 1}편</b><span>옆으로 넘겨 보세요 <i>›</i></span></div>
+    <div class="tv-wrap"><div class="tv-rail" id="tvr">${L.map((x, i) => `<button class="tv-th${i ? '' : ' on'}" data-tvs="${esc(x.k)}" aria-label="${esc(x.t)}">${x.img ? `<img src="${esc(x.img)}" alt="" loading="lazy">` : `<em>${esc(x.t)}</em>`}<span>${String(i + 1).padStart(2, '0')}</span>${x.dur ? `<u>${tvDur(x.dur)}</u>` : ''}</button>`).join('')}</div><button class="tv-next" id="tvn" aria-label="다음 영상 보기">›</button></div>` : ''}`;
+  const get = k => L.find(x => x.k === k);
+  const play = x => { $('#tv').innerHTML = x.yt ? `<iframe src="https://www.youtube-nocookie.com/embed/${x.yt}?autoplay=1&rel=0&playsinline=1" title="${esc(x.t)}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`
+    : `<video src="${esc(x.src)}" ${x.big ? `poster="${esc(x.big)}"` : ''} controls autoplay playsinline preload="auto" controlslist="nodownload"></video>`; };
+  const rail = $('#tvr', box), nx = $('#tvn', box);
+  if (rail) {
+    const edge = () => nx.classList.toggle('end', rail.scrollLeft + rail.clientWidth >= rail.scrollWidth - 8); rail.onscroll = edge; edge();
+    nx.onclick = () => rail.scrollBy({ left: rail.clientWidth * .8, behavior: 'smooth' });
+    if (!store.get('saem_tvhint')) { store.set('saem_tvhint', 1); setTimeout(() => { rail.scrollTo({ left: 90, behavior: 'smooth' }); setTimeout(() => rail.scrollTo({ left: 0, behavior: 'smooth' }), 700); }, 900); }
+  }
+  box.onclick = e => {
+    const p = e.target.closest('[data-tv]'); if (p) { play(get(p.dataset.tv)); return; }
+    const t = e.target.closest('[data-tvs]'); if (t) { const x = get(t.dataset.tvs); $$('[data-tvs]', box).forEach(b => b.classList.toggle('on', b === t)); $('#tvt').textContent = x.t; play(x); $('#tv').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  };
+}
+/* ── 관리자: 영상 올리기 · 순서 · 썸네일 · 제목 · 삭제 ── */
+async function tvManage() {
+  let L = (cache.get('c_tv') || {}).videos || [];
+  const s = sheet('방송 영상 관리', `<p class="sub" style="margin:0 0 12px">컴퓨터에 있는 영상을 여러 개 한 번에 골라 올리세요. 제목과 순서는 파일 이름을 보고 자동으로 맞춰요.</p>
+    <label class="btn" style="display:flex;justify-content:center"><input type="file" id="tvf" accept="video/mp4,video/*" multiple hidden>영상 올리기 (여러 개 선택)</label>
+    <div id="tvq"></div><p class="cap" id="tvc"></p><div class="g" id="tvl"></div>
+    <p class="foot">▲▼로 순서를 바꾸면 바로 저장돼요. ‘썸네일’에서 영상을 원하는 장면에 멈추고 ‘이 장면으로’를 누르세요. 영상은 하나에 99MB까지 올릴 수 있어요.</p>`);
+  const v = s.el, sync = d => { L = d.videos; cache.set('c_tv', d); draw(); if ($('#tvbox')) tvDraw(L.length ? L : null); };
+  const draw = () => {
+    $('#tvc', v).textContent = L.length ? `올린 영상 ${L.length}개 · ${(L.reduce((a, x) => a + (x.size || 0), 0) / 1048576).toFixed(0)}MB` : '';
+    $('#tvl', v).innerHTML = L.length ? L.map((x, i) => `<div class="r tvrow"><span class="tvp">${x.poster ? `<img src="${esc(x.poster)}" alt="">` : ''}<b>${i + 1}</b></span><span class="l">${esc(x.title)}<small>${tvDur(x.dur)}</small>
+      <span class="tvb"><button class="btn sm sec" data-up="${i}" ${i ? '' : 'disabled'} aria-label="위로">▲</button><button class="btn sm sec" data-dn="${i}" ${i < L.length - 1 ? '' : 'disabled'} aria-label="아래로">▼</button><button class="btn sm sec" data-th="${i}">썸네일</button><button class="btn sm sec" data-ti="${i}">제목</button><button class="btn sm danger" data-rm="${i}">삭제</button></span></span></div>`).join('')
+      : '<div class="empty">아직 올린 영상이 없어요. 지금은 유튜브 링크가 보여요.</div>';
+  };
+  draw();
+  const order = async (i, j) => { const ids = L.map(x => x.vid); [ids[i], ids[j]] = [ids[j], ids[i]]; try { sync(await api('tvOrder', { ids })); } catch (e) { toast(e.message); } };
+  $('#tvl', v).onclick = async e => {
+    const b = e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
+    if (d.up) order(+d.up, +d.up - 1); else if (d.dn) order(+d.dn, +d.dn + 1);
+    else if (d.th) tvPoster(L[+d.th], sync);
+    else if (d.ti) { const x = L[+d.ti]; const t = prompt('영상 제목', x.title); if (t && t.trim() && t !== x.title) try { sync(await api('tvSave', { vid: x.vid, title: t.trim() })); } catch (er) { toast(er.message); } }
+    else if (d.rm) { const x = L[+d.rm]; if (!await ask(`‘${esc(x.title)}’ 영상을 지울까요?<br><small>저장 공간에서도 지워져요.</small>`, '삭제', true)) return; try { sync(await api('tvDelete', { vid: x.vid })); } catch (er) { toast(er.message); } }
+  };
+  $('#tvf', v).onchange = async e => {
+    const fs = [...e.target.files].map(f => ({ f, ...tvMeta(f.name) })).sort((a, b) => a.rank - b.rank || a.title.localeCompare(b.title, 'ko')); e.target.value = '';
+    if (!fs.length) return;
+    const q = $('#tvq', v), have = new Set(L.map(x => tvNorm(x.title)));
+    q.innerHTML = `<div class="notice" style="margin-top:12px">올리는 동안 이 창을 닫지 말아 주세요.</div><div class="g" style="margin-top:8px">${fs.map((x, i) => `<div class="r"><span class="l">${esc(x.title)}<small id="tvs${i}">기다리는 중 · ${(x.f.size / 1048576).toFixed(0)}MB</small><span class="tvbar"><i id="tvbar${i}"></i></span></span></div>`).join('')}</div>`;
+    let ok = 0;
+    for (let i = 0; i < fs.length; i++) {
+      const x = fs[i], st = $('#tvs' + i, v), bar = $('#tvbar' + i, v), say = t => { if (st) st.textContent = t; };
+      if (have.has(tvNorm(x.title)) && !await ask(`‘${esc(x.title)}’은 이미 올라가 있어요.<br>한 번 더 올릴까요?`, '또 올리기')) { say('건너뜀 · 이미 있어요'); continue; }
+      if (x.f.size > 99 * 1048576) { say('건너뜀 · 99MB보다 커요'); continue; }
+      try {
+        say('준비 중…'); const loc = await tvLocal(x.f);
+        const fid = await upXHR(x.f.type ? x.f : new Blob([x.f], { type: 'video/mp4' }), x.f.name, p => { bar.style.width = (p * 100).toFixed(0) + '%'; say(`올리는 중 ${(p * 100).toFixed(0)}%`); });
+        const poster = loc.blob ? await upXHR(loc.blob, 'poster.jpg') : '';
+        await api('tvAdd', { fid, poster, title: x.title, dur: loc.dur, size: x.f.size }); ok++; have.add(tvNorm(x.title));
+        say('완료'); bar.style.width = '100%';
+      } catch (er) { say('실패 · ' + er.message); }
+    }
+    try { sync(await api('tv')); } catch (er) {}
+    toast(`${ok}개를 올렸어요`);
+  };
+}
+function tvPoster(x, sync) {
+  const s = sheet('썸네일 고르기', `<p class="sub" style="margin:0 0 10px">영상을 재생하다가 원하는 장면에서 멈추세요. ±버튼으로 한 장면씩 맞출 수 있어요.</p>
+    <div class="tv" style="aspect-ratio:16/9"><video id="tpv" src="${esc(x.url)}" crossorigin="anonymous" controls playsinline preload="auto" style="position:absolute;inset:0;width:100%;height:100%;background:#000"></video></div>
+    <div class="tpb"><button class="btn sm sec" data-sk="-5">-5초</button><button class="btn sm sec" data-sk="-1">-1초</button><button class="btn sm sec" data-sk="-0.2">-한 장면</button><button class="btn sm sec" data-sk="0.2">+한 장면</button><button class="btn sm sec" data-sk="1">+1초</button><button class="btn sm sec" data-sk="5">+5초</button></div>
+    <p class="cap">지금 썸네일</p><div class="tpn">${x.poster ? `<img src="${esc(x.poster)}" alt="">` : '<span>없음</span>'}</div>`,
+    { saveText: '이 장면으로', save: async v => {
+      const vd = $('#tpv', v); vd.pause(); if (!vd.videoWidth) throw new Error('영상이 아직 안 열렸어요. 잠시 뒤 다시 눌러 주세요.');
+      const b = await tvFrame(vd), fid = await upXHR(b, 'poster.jpg');
+      sync(await api('tvSave', { vid: x.vid, poster: fid })); toast('썸네일을 바꿨어요');
+    } });
+  const vd = $('#tpv', s.el); vd.addEventListener('loadedmetadata', () => { if (!vd.currentTime) vd.currentTime = Math.min(5, vd.duration / 3); }, { once: true });
+  $('.tpb', s.el).onclick = e => { const b = e.target.closest('[data-sk]'); if (!b) return; vd.pause(); vd.currentTime = Math.max(0, Math.min(vd.duration || 0, vd.currentTime + +b.dataset.sk)); };
 }
 
 /* ── 관리: 신청함 (결석 · 보강 · 수업 제안 한 곳에서) ── */
