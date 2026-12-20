@@ -1426,7 +1426,7 @@ async function vAdmin(sub) {
   const nowD = new Date(), bookAlert = (nowD.getMonth() === 10 && nowD.getDate() >= 20) || nowD.getMonth() === 11;
   const cnt = d => ({ consults: d ? d.consultsPending || 0 : 0, inbox: d ? d.proposals.filter(p => p.status === '검토 중').length + (d.makeups || []).filter(x => x.status === '검토 중').length + (d.absences || []).filter(x => x.status === '접수').length : 0 });
   const tabsHtml = d => ATABS.map(([k, l]) => { const n = cnt(d)[k]; return `<button class="chip" data-t="${k}" aria-pressed="${k === S.admTab}">${l}${n ? ` <span class="cnt">${n}</span>` : ''}</button>`; }).join('');
-  $('#view').innerHTML = `<h1 class="lt">관리</h1><div id="cfalert"></div>${bookAlert ? `<div class="notice" style="margin-top:10px">📚 내년 EBS 교재를 확인할 때예요. 개정·출간 여부를 보고 Claude에게 교재·목차·표지 갱신을 요청해 주세요.</div>` : ''}<div class="chips" id="atabs" style="margin-top:8px">${tabsHtml(cache.get('c_adm'))}</div><div id="apane"><div class="spin"></div></div>`;
+  $('#view').innerHTML = `<div style="display:flex;align-items:center;gap:8px"><h1 class="lt">관리</h1><span class="sp" style="flex:1"></span><a class="btn sm sec" href="#allpass">📚 올패스 대조</a></div><div id="cfalert"></div>${bookAlert ? `<div class="notice" style="margin-top:10px">📚 내년 EBS 교재를 확인할 때예요. 개정·출간 여부를 보고 Claude에게 교재·목차·표지 갱신을 요청해 주세요.</div>` : ''}<div class="chips" id="atabs" style="margin-top:8px">${tabsHtml(cache.get('c_adm'))}</div><div id="apane"><div class="spin"></div></div>`;
   cfAlerts($('#cfalert'));
   $('#atabs').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; location.hash = b.dataset.t === 'plan' ? '#plan' : b.dataset.t === 'notes' ? '#notes' : '#admin/' + b.dataset.t; };
   const my = SEQ, old = cache.get('c_adm');
@@ -1972,6 +1972,115 @@ function aAbsences(el) {
   };
 }
 
+/* ── EBS 올패스 대조 (관리자만) ── */
+async function readXlsx(file) {
+  const buf = new Uint8Array(await file.arrayBuffer()), dv = new DataView(buf.buffer), td = new TextDecoder();
+  let e = buf.length - 22; while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('엑셀(.xlsx) 파일이 아니에요.');
+  const n = dv.getUint16(e + 10, true), F = {}; let p = dv.getUint32(e + 16, true);
+  for (let i = 0; i < n; i++) { const nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true); F[td.decode(buf.subarray(p + 46, p + 46 + nl))] = { m: dv.getUint16(p + 10, true), cs: dv.getUint32(p + 20, true), off: dv.getUint32(p + 42, true) }; p += 46 + nl + xl + cl; }
+  const get = async k => { const f = F[k]; if (!f) return ''; const o = f.off, st = o + 30 + dv.getUint16(o + 26, true) + dv.getUint16(o + 28, true), d = buf.subarray(st, st + f.cs);
+    return f.m ? new Response(new Blob([d]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text() : td.decode(d); };
+  const X = s => new DOMParser().parseFromString(s, 'application/xml'), tx = el => [...el.getElementsByTagName('t')].map(t => t.textContent).join('');
+  const ss = [...X(await get('xl/sharedStrings.xml') || '<a/>').getElementsByTagName('si')].map(tx);
+  const sh = Object.keys(F).filter(k => /^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort()[0]; if (!sh) throw new Error('시트를 찾지 못했어요.');
+  return [...X(await get(sh)).getElementsByTagName('row')].map(r => { const out = [];
+    [...r.getElementsByTagName('c')].forEach(c => { const col = (c.getAttribute('r') || 'A').replace(/\d/g, '').split('').reduce((a, ch) => a * 26 + ch.charCodeAt(0) - 64, 0) - 1, t = c.getAttribute('t'), v = c.getElementsByTagName('v')[0];
+      out[col] = t === 's' ? ss[+(v && v.textContent)] || '' : t === 'inlineStr' ? tx(c) : v ? v.textContent : ''; });
+    return out; });
+}
+function passParse(rows, file) {
+  const hi = rows.findIndex(r => r && r.some(x => String(x || '').trim() === '교재명')); if (hi < 0) throw new Error('‘교재명’ 칸이 있는 올패스 목록이 아니에요.');
+  const h = rows[hi].map(x => String(x || '').trim()), ix = k => h.indexOf(k), cols = ['학교급', '과목', '학년', '시리즈', '교재명'].map(ix);
+  const top = rows.slice(0, hi).flat().join(' '), m = /(20\d\d)[_.\-\s년]+(\d{1,2})[_.\-\s월]+(\d{1,2})/.exec(top) || /(20\d\d)(\d\d)(\d\d)/.exec(file.name);
+  return { date: m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : today(), file: file.name, items: rows.slice(hi + 1).map(r => cols.map(i => i < 0 ? '' : String(r[i] || '').trim())).filter(r => r[4]) };
+}
+const pNorm = s => String(s).toLowerCase().replace(/\(?\d{4}\s*개정\)?/g, '').replace(/ebs/g, '').replace(/[^0-9a-z가-힣]/g, '');
+const pTok = s => String(s).replace(/[!—\-·()]/g, ' ').split(/\s+/).map(pNorm).filter(Boolean);
+/* 커리큘럼 교재 하나를 올패스 목록과 맞춰 봐요 */
+function passMatch(b, items, mk) {
+  mk = mk || {};
+  if (mk.st === 'skip') return { st: 'skip' };
+  if (mk.link) { const it = items.find(x => x[4] === mk.link); return it ? { st: 'yes', how: '직접 연결', it } : { st: 'gone', link: mk.link }; }
+  if (mk.st === 'none') return { st: 'no', how: '없음 확정' };
+  const tk = pTok(b.n), yrOk = x => !b.py || x[4].includes(b.py), N = pNorm(b.n);
+  const c = items.filter(x => { const k = pNorm(x[4]); return yrOk(x) && tk.every(t => k.includes(t)); });
+  const ex = c.filter(x => pNorm(x[4].replace(/\(.*?\)/g, '').replace(/20\d\d(학년도)?/g, '')) === N);
+  if (ex.length === 1 || (c.length === 1 && ex.length === 0 && pNorm(c[0][4]).length - N.length < 12)) return { st: 'yes', how: '자동', it: ex[0] || c[0] };
+  if (c.length) return { st: 'check', cands: c };
+  return { st: /예정/.test(b.st || '') ? 'soon' : 'no', how: '자동' };
+}
+const PST = { yes: ['올패스 있음', 'ok'], no: ['구입 필요', 'no'], check: ['확인 필요', 'hold'], soon: ['출간 전', 'hold'], gone: ['목록에서 빠짐', 'no'], skip: ['대조 제외', ''] };
+const PBUY = ['', '구입함', '스캔 완료'];
+function passBooks() {
+  const C = window.SAEM_CUR; if (!C) return [];
+  const use = {}, add = (id, t) => (use[id] = use[id] || []).push(t);
+  Object.entries(C.PLAN).forEach(([y, L]) => L.forEach(([id, o]) => add(id, `${y} ${String(o).split(' ')[0]}`)));
+  C.SP.forEach(s => s.ids.forEach(id => add(id, s.n)));
+  return C.B.filter(b => use[b.id]).map(b => ({ ...b, use: use[b.id] }));
+}
+async function vPass() {
+  if (S.role !== 'admin') { location.hash = '#login'; return; }
+  const my = SEQ; loading();
+  try {
+    if (!window.SAEM_CUR) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'curriculum.js?v=' + Date.now(); s.onload = ok; s.onerror = () => no(new Error('커리큘럼을 불러오지 못했어요.')); document.head.appendChild(s); });
+    S.pass = await api('passGet');
+    if (!S.pass.cur) S.pass.base = await fetch('allpass.json?v=20261220').then(r => r.json());
+  } catch (e) { return fail(e); }
+  if (my !== SEQ) return;
+  const F = S.pf = S.pf || { st: '', q: '' };
+  const render = () => {
+    const P = S.pass, cur = P.cur || P.base, items = cur.items, marks = P.marks || {}, books = passBooks();
+    const R = books.map(b => ({ b, m: passMatch(b, items, marks[b.id]), mk: marks[b.id] || {} }));
+    const cnt = k => R.filter(r => k === 'no' ? ['no', 'gone'].includes(r.m.st) : r.m.st === k).length;
+    /* 지난 목록과 비교: 상태가 바뀐 교재 */
+    const ch = P.prev ? R.map(r => ({ ...r, was: passMatch(r.b, P.prev.items, r.mk).st })).filter(r => (r.was === 'yes') !== (r.m.st === 'yes') && r.m.st !== 'skip') : [];
+    const q = pNorm(F.q), qok = s => !q || pNorm(s).includes(q);
+    const show = R.filter(r => (!F.st || (F.st === 'no' ? ['no', 'gone'].includes(r.m.st) : r.m.st === F.st)) && (qok(r.b.n) || qok(r.b.sn || '') || r.b.use.some(qok) || (r.m.it && qok(r.m.it[4]))));
+    const hits = q && q.length >= 2 ? items.filter(x => qok(x[4]) || qok(x[3])).slice(0, 40) : [];
+    $('#view').innerHTML = `<h1 class="lt">올패스 대조</h1><p class="sub">커리큘럼 교재 ${books.length}권을 EBS 올패스 목록(${esc(cur.date)} 기준 · ${items.length}권)과 맞춰 봐요. 관리자만 보여요.</p>
+      <div class="pst">${[['yes', '올패스로 해결'], ['no', '구입 필요'], ['check', '확인 필요'], ['soon', '출간 전']].map(([k, l]) => `<button data-pf="${k}" class="${F.st === k ? 'on' : ''}"><b>${cnt(k)}</b><span>${l}</span></button>`).join('')}</div>
+      ${ch.length ? `<div class="notice" style="margin-top:12px"><b>지난 목록(${esc(P.prev.date)})과 달라진 교재 ${ch.length}권</b><br>${ch.map(r => `${esc(r.b.sn || r.b.n)} — ${r.m.st === 'yes' ? '올패스에 새로 들어옴 · 살 필요 없어요' : '올패스에서 빠짐 · 구입 필요'}`).join('<br>')}</div>` : ''}
+      <div class="mflt" style="margin-top:14px"><input type="search" id="pq" placeholder="교재 이름, 학년(중1), 시리즈로 찾기" value="${esc(F.q)}">${F.st || F.q ? '<button class="btn sm sec" id="pclr">전체 보기</button>' : ''}</div>
+      <div class="g">${show.length ? show.map(r => { const [l, c] = PST[r.m.st], buy = r.mk.buy;
+        return `<button class="r" data-pb="${esc(r.b.id)}"><span class="l"><b>${esc(r.b.n)}</b><small>${esc(r.b.use.join(' · '))}${r.m.it ? ` · <span style="color:var(--tint)">${esc(r.m.it[4])}</span>` : ''}${r.m.st === 'check' ? ` · 후보 ${r.m.cands.length}권` : ''}${r.m.st === 'gone' ? ` · 연결했던 ‘${esc(r.m.link)}’이 목록에 없어요` : ''}${r.b.py ? ` · ${esc(r.b.py)}년판 기준` : ''}</small></span>
+          <span style="display:flex;flex-direction:column;gap:4px;align-items:flex-end"><span class="pill ${c}">${l}</span>${buy ? `<span class="pill ok">${esc(buy)}</span>` : ''}</span></button>`; }).join('') : '<div class="empty">맞는 교재가 없어요.</div>'}</div>
+      ${hits.length ? `<p class="cap">올패스 전체 목록에서 찾은 책 ${hits.length}${hits.length === 40 ? '+' : ''}권</p><div class="g">${hits.map(x => { const lk = R.find(r => r.m.it === x); return `<div class="r"><span class="l">${esc(x[4])}<small>${esc([x[0], x[1], x[2], x[3]].filter(Boolean).join(' · '))}</small></span>${lk ? `<span class="pill ok">${esc(lk.b.use[0])}</span>` : ''}</div>`; }).join('')}</div>` : ''}
+      <h2 class="hd">목록 갱신</h2>
+      <div class="g"><div class="r"><span class="l">올패스 목록<small>${esc(cur.date)} 기준 · ${items.length}권 · ${P.cur ? esc(cur.file || '') : '처음 받은 목록 (아직 서버에 올리지 않음)'}${P.prev ? ` · 이전 목록 ${esc(P.prev.date)}` : ''}</small></span><label class="btn sm"><input type="file" id="pfile" accept=".xlsx" hidden>새 목록 올리기</label></div>
+      <div class="r"><span class="l">커리큘럼<small>교재를 바꾸면 이 화면에 바로 반영돼요. 새로 들어온 교재는 자동으로 다시 맞춰 봐요.</small></span></div></div>
+      <p class="foot">EBS에서 ‘구독 이용 가능 교재’ 엑셀을 새로 받아 올리면, 지난 목록과 비교해 달라진 교재를 맨 위에 알려 드려요. 이름이 조금 달라 자동으로 못 맞춘 책은 눌러서 직접 연결하면, 목록이 바뀌어도 그 연결을 기억해요.</p>`;
+    $$('[data-pf]').forEach(b => b.onclick = () => { F.st = F.st === b.dataset.pf ? '' : b.dataset.pf; render(); });
+    const qi = $('#pq'); let qt; qi.oninput = () => { clearTimeout(qt); qt = setTimeout(() => { F.q = qi.value.trim(); render(); const n = $('#pq'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 300); };
+    const c = $('#pclr'); if (c) c.onclick = () => { F.st = ''; F.q = ''; render(); };
+    $$('[data-pb]').forEach(b => b.onclick = () => { const r = R.find(x => x.b.id === b.dataset.pb); passSheet(r, items, render); });
+    $('#pfile').onchange = async e => {
+      const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+      try { const d = passParse(await readXlsx(f), f); if (!await ask(`${esc(d.date)} 기준 ${d.items.length}권 목록으로 바꿀까요?<br><small>지금 목록은 ‘이전 목록’으로 남겨서 비교해 드려요.</small>`, '바꾸기')) return;
+        if (!P.cur && P.base) await api('passSave', P.base);
+        S.pass = await api('passSave', d); toast('목록을 바꿨어요'); render(); } catch (er) { toast(er.message); }
+    };
+  };
+  render();
+}
+function passSheet(r, items, done) {
+  const b = r.b, m = r.m, mk = r.mk;
+  const s = sheet(b.sn || b.n, `<div class="g"><div class="r"><span class="l"><b>${esc(b.n)}</b><small>${esc(b.use.join(' · '))}${b.st ? ' · ' + esc(b.st) : ''}${b.py ? ` · ${esc(b.py)}년판이어야 해요` : ''}</small></span><span class="pill ${PST[m.st][1]}">${PST[m.st][0]}</span></div>
+      ${m.it ? `<div class="r"><span class="l">올패스 교재<small>${esc(m.it[4])} · ${esc(m.how)}</small></span></div>` : ''}</div>
+    ${['no', 'gone'].includes(m.st) ? `<p class="cap">구입 · 스캔</p><div class="chips">${PBUY.map(k => `<button class="chip" data-buy="${k}" aria-pressed="${(mk.buy || '') === k}">${k || '아직'}</button>`).join('')}</div>` : ''}
+    <p class="cap">${m.st === 'check' ? '이 중에 맞는 책을 눌러 연결하세요' : '올패스 목록에서 찾아 직접 연결'}</p>
+    <input type="search" id="psq" placeholder="책 이름 일부" value="${esc(m.st === 'check' ? '' : (b.sn || '').split(' ')[0])}" style="width:100%;height:40px;border-radius:12px;border:1px solid var(--sep);padding:0 12px;font:inherit">
+    <div class="g" id="psl" style="margin-top:8px"></div>
+    <div class="stack" style="margin-top:14px">${m.st !== 'no' || mk.st !== 'none' ? '<button class="btn sec" data-ps="none">올패스에 없음으로 확정</button>' : ''}${mk.link || mk.st ? '<button class="btn sec" data-ps="auto">자동 대조로 되돌리기</button>' : ''}${mk.st !== 'skip' ? '<button class="btn sec" data-ps="skip">대조에서 빼기 (참고용 책 등)</button>' : ''}</div>`);
+  const v = s.el, save = async o => { try { const r2 = await api('passMark', { id: b.id, ...o }); S.pass.marks = r2.marks; s.close(); toast('저장했어요'); done(); } catch (e) { toast(e.message); } };
+  const list = () => { const q = pNorm($('#psq', v).value), L = m.st === 'check' && !q ? m.cands : q.length >= 2 ? items.filter(x => pNorm(x[4]).includes(q)).slice(0, 30) : [];
+    $('#psl', v).innerHTML = L.length ? L.map((x, i) => `<button class="r" data-pl="${i}"><span class="l">${esc(x[4])}<small>${esc([x[0], x[1], x[3]].filter(Boolean).join(' · '))}</small></span><span class="v" style="color:var(--tint)">연결</span></button>`).join('') : `<div class="empty">${q.length >= 2 ? '찾는 책이 없어요.' : '두 글자 이상 적어 주세요.'}</div>`;
+    $$('[data-pl]', v).forEach(x => x.onclick = () => save({ link: L[+x.dataset.pl][4], st: '' })); };
+  let t; $('#psq', v).oninput = () => { clearTimeout(t); t = setTimeout(list, 250); }; list();
+  $$('[data-ps]', v).forEach(x => x.onclick = () => { const k = x.dataset.ps; save(k === 'auto' ? { link: '', st: '' } : { link: '', st: k }); });
+  $$('[data-buy]', v).forEach(x => x.onclick = () => save({ buy: x.dataset.buy }));
+}
+
 /* ── router ── */
 async function route() {
   const my = ++SEQ;
@@ -1983,7 +2092,7 @@ async function route() {
   if (my !== SEQ) return;
   chrome(r);
   window.scrollTo(0, 0);
-  ({ home: vHome, consult: vConsult, progress: vProgress, plan: vPlan, notes: vNotes, rules: vRules, login: vLogin, propose: vPropose, apply: vApply, about: vAbout, my: vMy, board: vBoard, admin: () => vAdmin(sub) }[r] || vHome)();
+  ({ home: vHome, consult: vConsult, progress: vProgress, plan: vPlan, notes: vNotes, rules: vRules, login: vLogin, propose: vPropose, apply: vApply, about: vAbout, allpass: vPass, my: vMy, board: vBoard, admin: () => vAdmin(sub) }[r] || vHome)();
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-goto-books]')) S.goBooks = true; });
 document.addEventListener('click', e => { const b = e.target.closest('button.btn, .chip'); if (!b) return; setTimeout(() => { if (NET.n > 0 && document.contains(b) && b.disabled) { b.classList.add('busy'); const off = () => { if (NET.n === 0) b.classList.remove('busy'); else setTimeout(off, 150); }; setTimeout(off, 150); } }, 0); }, true);
