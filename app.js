@@ -1806,7 +1806,7 @@ const CAREER = [
   ['지금', [['샘이 깊은 국어 교습소 대표', '안양 · 초4 – 고3 국어']]],
   ['가르친 곳', [['기파랑문해원 강사', ''], ['정동민국어논술 강사', ''], ['씨큐브코딩(CMS 코딩) 강사', '']]],
   ['기자', [['뉴스토마토 금융부 방송 기자', '방송 리포트 출연'], ['국회 정무위원회 장기 출입기자', '국회 출입기자 교육 수료'], ['국민의당 출입기자', ''], ['금융경제신문 금융부 기자', ''], ['테크월드 기자', '']]],
-  ['학력', [['전북대학교 경제학과 졸업', ''], ['신성고등학교 졸업', '']]]
+  ['학력 · 자격', [['전북대학교 경제학과 졸업', ''], ['신성고등학교 졸업', ''], ['독서논술지도사 1급', '한국직업능력진흥원']]]
 ];
 const tvThumb = id => `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
 /* 직접 올린 영상: 파일 이름으로 제목과 기본 순서를 맞춰요 (관리 화면에서 바꿀 수 있어요) */
@@ -1845,6 +1845,7 @@ function upXHR(blob, name, onp) {
 function vAbout() {
   const own = cache.get('c_tv');
   $('#view').innerHTML = `<section class="ab-hero"><span class="ab-face"><img src="face-dark.png" alt=""></span><div><p class="hey">대표 소개</p><h1>최진영 <small>대표</small></h1></div>${S.role === 'admin' ? '<button class="btn sm sec" id="tvm" style="margin-left:auto">영상 관리</button>' : ''}</section>
+    <div class="ab-intro"><p>반갑습니다. 최진영입니다.</p><p>기자로 일하며 매일 글을 읽고 쓰고 고쳤습니다. 현재는 강사로서 학생들의 가장 빛나는 시기를 함께합니다.</p><p>그래서 약속드립니다. 한순간도 허투루 보내지 않고, 성심껏 가르치겠습니다.</p></div>
     <div id="tvbox"></div>
     <h2 class="hd">약력</h2>
     <div class="ab-cv">${CAREER.map(([g, L]) => `<div class="cv-g"><p class="cv-h">${g}</p>${L.map(([t, s]) => `<div class="cv-i"><b>${esc(t)}</b>${s ? `<small>${esc(s)}</small>` : ''}</div>`).join('')}</div>`).join('')}</div>`;
