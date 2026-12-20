@@ -1811,7 +1811,7 @@ const CAREER = [
 const tvThumb = id => `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
 function vAbout() {
   const T = id => (TV.find(x => x[0] === id) || [id, '방송 리포트'])[1], first = TV[0][0];
-  $('#view').innerHTML = `<section class="ab-hero"><span class="ab-face"><img src="face-dark.png" alt=""></span><div><p class="hey">대표 소개</p><h1>최진영 <small>대표</small></h1><p class="ab-role">前 뉴스토마토 금융부 방송 기자 · 전북대 경제학과</p></div></section>
+  $('#view').innerHTML = `<section class="ab-hero"><span class="ab-face"><img src="face-dark.png" alt=""></span><div><p class="hey">대표 소개</p><h1>최진영 <small>대표</small></h1></div></section>
     <div class="tv" id="tv"><button class="tv-play" data-tv="${first}" aria-label="영상 재생"><img src="${tvThumb(first)}" alt=""><i></i></button></div>
     <p class="tv-t" id="tvt">${esc(T(first))}</p>
     <div class="tv-more"><b>다른 리포트 ${TV.length - 1}편</b><span>옆으로 넘겨 보세요 <i>›</i></span></div>
