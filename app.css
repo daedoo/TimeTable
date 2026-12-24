@@ -561,3 +561,44 @@ repeating-linear-gradient(0deg,#e6efe4 0 38px,#dfe9dc 38px 40px),#e6efe4;box-sha
 .pst button{border:0;border-radius:16px;background:#fff;padding:12px 6px;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;box-shadow:0 1px 2px rgba(44,42,41,.06),0 6px 18px rgba(44,42,41,.06);font:inherit;color:var(--ink)}
 .pst b{font-size:24px;font-weight:900;color:var(--brand)}.pst span{font-size:12.5px;color:var(--mut)}
 .pst button:nth-child(2) b{color:#c8102e}.pst button.on{box-shadow:0 0 0 2.5px var(--tint)}
+/* 옆으로 넘기는 줄 표시 */
+.hs-wrap{position:relative}
+.hs-wrap.over:not(.atend)::after{content:"";position:absolute;right:0;top:0;bottom:6px;width:56px;pointer-events:none;background:linear-gradient(90deg,rgba(242,240,235,0),var(--bg) 70%)}
+.hs-next{position:absolute;right:0;top:calc(50% - 3px);transform:translateY(-50%);z-index:2;width:30px;height:30px;border-radius:50%;border:0;background:#fff;color:var(--tint);font-size:20px;font-weight:800;line-height:1;box-shadow:0 2px 10px rgba(0,0,0,.18);cursor:pointer;display:none;padding:0}
+.hs-wrap.over:not(.atend) .hs-next{display:block}
+.hs-wrap.over .chips{padding-right:36px}
+/* 자료실 ‘복습하기’ */
+.chip.rv{background:#fff4dc;color:#8a5a00;box-shadow:inset 0 0 0 1.5px #e0a526;font-weight:800}
+.chip.rv[aria-pressed=true]{background:#e0a526;color:#fff;box-shadow:none}
+
+/* ── 반응형 다듬기: 회전·작은 화면·큰 글씨에서도 글자가 버튼 밖으로 나가지 않게 ── */
+.btn{height:auto;min-height:50px;padding:8px 18px;line-height:1.25;text-align:center}
+.btn.sm{height:auto;min-height:34px;padding:6px 14px;line-height:1.2}
+.chip{height:auto;min-height:36px;padding:6px 14px;line-height:1.2;white-space:nowrap}
+.pill{height:auto;min-height:22px;padding:2px 8px;line-height:1.25}
+.r .v{white-space:normal;min-width:0;max-width:62%;overflow-wrap:anywhere}
+.hd{flex-wrap:wrap;row-gap:6px}
+.l b,.l small,.r .l{overflow-wrap:anywhere}
+input,select,textarea{max-width:100%;min-width:0}
+/* 머리띠: 로고가 먼저 줄어들고 오른쪽 버튼은 잘리지 않아요 */
+.nav .ci{min-width:0;flex:0 1 auto;display:flex;align-items:flex-end;gap:4px;overflow:hidden}
+.ci .logo,body.xmas .ci .logo{height:auto;width:clamp(112px,42vw,210px);flex:0 1 auto;min-width:0}
+.ci .logo.sub,body.xmas .ci .logo.sub{height:auto;width:clamp(40px,14vw,74px)}
+#navr{flex:none}
+.nav .lk{padding:10px 4px}
+/* 아래 탭: 7개여도 한 줄, 글씨는 화면 폭에 맞춰 */
+.tab a{font-size:clamp(9px,2.6vw,11px);white-space:nowrap;letter-spacing:-.03em;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.tab a svg{width:clamp(21px,6.2vw,26px);height:clamp(21px,6.2vw,26px)}
+/* 주소 띠는 화면 위에 떠 있지 않고 맨 아래에 (내용을 가리지 않게) */
+.info{position:static;margin:24px 0 calc(64px + env(safe-area-inset-bottom));border-radius:0}
+.wrap{padding-bottom:12px}
+/* 가로로 눕히거나 키가 낮은 화면: 아래 탭을 얇게 */
+@media (max-height:520px) and (orientation:landscape){
+  .tab{padding-top:3px;padding-bottom:calc(3px + env(safe-area-inset-bottom))}
+  .tab a{flex-direction:row;justify-content:center;gap:5px;min-height:38px;font-size:12px}
+  .tab a svg{width:20px;height:20px}
+  .info{margin-bottom:calc(48px + env(safe-area-inset-bottom))}
+  .nav{padding-top:calc(4px + env(safe-area-inset-top));padding-bottom:4px}
+  .hband{max-height:none}
+}
+.wrap{min-height:calc(100dvh - 230px)}

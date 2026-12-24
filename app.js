@@ -22,6 +22,50 @@ function gradeKey(p) {
   if (!L || !g) { const m = String(p.label || '').match(/(초|중|고)[^\d]*(\d)/); if (m) { L = L || m[1]; g = g || +m[2]; } }
   return L && g ? L + g : '';
 }
+/* 수업에 커리큘럼(과정)이 정해져 있으면 그걸로, 없으면 학생 학년으로 */
+function admTrack(p) {
+  if (!S.adm || !p || !p.id) return '';
+  const t = today(), c = S.adm.classes.find(c => (c.type === 'e' || c.type === 'ne') && c.cur && (!c.from || c.from <= t) && (!c.to || t <= c.to) && String(c.members || '').split(',').map(x => x.trim()).includes(p.id));
+  return c ? c.cur : '';
+}
+const trackOf = p => (p && p.track) || admTrack(p);
+const curKey = p => trackOf(p) || gradeKey(p);
+const relOf = m => (m && m.rel) || '형제';
+/* 과정 + 달 → 그 구간 교재 */
+function bookAt(track, month) {
+  const Y = CUR && CUR.PLAN[track]; if (!Y) return null;
+  const mo = +String(month).slice(5, 7), TM = termMonths(Y), q = TM.findIndex(t => mo >= t[0] && mo <= t[1]); if (q < 0) return null;
+  const r = Y.find(r => qi(r[1]) === q); return r ? { id: r[0], w: r[1], q, track, months: tmLabel(TM[q]) } : null;
+}
+/* 수강 이력: 들은 교재(학생·관리자) + 과정을 바꿔서 건너뛴 교재(관리자만) */
+function courseList(rows, withSkip) {
+  if (!CUR) return { taken: [], skipped: [] };
+  const BK = Object.fromEntries(CUR.B.map(b => [b.id, b])), T = {}, K = {};
+  (rows || []).slice().sort((a, b) => a.month < b.month ? -1 : 1).forEach(x => {
+    const bk = x.book ? { id: x.book, w: ((CUR.PLAN[x.track] || []).find(r => r[0] === x.book) || [])[1] || '' } : bookAt(x.track, x.month);
+    if (!bk || !BK[bk.id]) return;
+    const t = T[bk.id] = T[bk.id] || { b: BK[bk.id], w: bk.w, track: x.track, months: [], titles: [], hids: [] };
+    t.months.push(x.month); if (x.title && !t.titles.includes(x.title)) t.titles.push(x.title); if (x.hid) t.hids.push(x.hid);
+    if (withSkip && x.reg && x.reg !== x.track) { const rb = bookAt(x.reg, x.month); if (rb && BK[rb.id]) { const k = K[rb.id] = K[rb.id] || { b: BK[rb.id], w: rb.w, track: x.reg, months: [], instead: x.track }; k.months.push(x.month); } }
+  });
+  Object.keys(K).forEach(id => { if (T[id]) delete K[id]; });
+  return { taken: Object.values(T), skipped: Object.values(K) };
+}
+const monthSpan = ms => { const a = ms[0], z = ms[ms.length - 1]; return a === z ? `${a.slice(0, 4)}.${+a.slice(5)}월` : `${a.slice(0, 4)}.${+a.slice(5)}~${a.slice(0, 4) === z.slice(0, 4) ? '' : z.slice(0, 4) + '.'}${+z.slice(5)}월`; };
+/* 다음 수업: 선생님이 정해 둔 게 있으면 그것, 없으면 본래 학년의 정규 과정에서 아직 안 들은 다음 교재 */
+function nextCourse(p, rows) {
+  if (!CUR || !p) return null;
+  const BK = Object.fromEntries(CUR.B.map(b => [b.id, b]));
+  if (p.nextRec) return BK[p.nextRec] ? { b: BK[p.nextRec], custom: true } : { text: p.nextRec, custom: true };
+  const taken = new Set(courseList(rows).taken.map(t => t.b.id)), now = new Date();
+  let k = gradeKey(p); if (!k) return null;
+  const pre = now.getFullYear() < PY; if (pre) k = nextKey(k) || k;
+  const Y = CUR.PLAN[k]; if (!Y) return null;
+  const q = pre ? -1 : termMonths(Y).findIndex(t => now.getMonth() + 1 >= t[0] && now.getMonth() + 1 <= t[1]);
+  const nk = nextKey(k), cand = Y.filter(r => qi(r[1]) > q).map(r => ({ id: r[0], w: r[1], k })).concat(nk && CUR.PLAN[nk] ? CUR.PLAN[nk].map(r => ({ id: r[0], w: r[1], k: nk })) : []);
+  const c = cand.find(r => BK[r.id] && !taken.has(r.id) && !String(r.w).includes('함께'));
+  return c ? { b: BK[c.id], w: c.w, k: c.k } : null;
+}
 const nextKey = k => ({ 초4: '초5', 초5: '초6', 초6: '중1', 중1: '중2', 중2: '중3', 중3: '고1', 고1: '고2', 고2: '고3' })[k];
 const QN = ['①', '②', '③', '④'];
 const qi = w => QN.indexOf(String(w).trim()[0]);
@@ -37,7 +81,7 @@ function termMonths(rows) {
 const tmLabel = t => t[0] === t[1] ? `${t[0]}월` : `${t[0]}~${t[1]}월`;
 function bookPlan(p) {
   if (!CUR || !p) return null;
-  const k0 = gradeKey(p), mo = new Date().getMonth() + 1;
+  const k0 = curKey(p), mo = new Date().getMonth() + 1;
   const pre = mo <= 2;                                   // 1·2월은 학교보다 앞선 ‘예비’ 학년
   const k = k0, Y = CUR.PLAN[k];
   if (!Y) return { k, none: true };
@@ -186,7 +230,7 @@ async function vProgress() {
   const P = yearPlan(PY), W = P.W, now = new Date();
   let wi = S.pw != null ? S.pw : (() => { if (now < W[0]) return 0; let i = W.findIndex((d, j) => now >= d && (!W[j + 1] || now < W[j + 1])); return i < 0 ? W.length - 1 : i; })();
   let so = S.pso || 0;                                   // 특강: 이번 주로부터 몇 주
-  const kOf = p => { const k = gradeKey(p); return now.getFullYear() < PY ? nextKey(k) || k : k; };
+  const kOf = p => { if (trackOf(p)) return trackOf(p); const k = gradeKey(p); return now.getFullYear() < PY ? nextKey(k) || k : k; };
   const MK = {};                                          // 학년 칸 → 우리 아이 이름들 (형제면 여러 칸)
   if (S.role === 'member' && S.me) (fam().length ? fam() : [S.me.profile]).forEach(p => { const k = kOf(p); (MK[k] = MK[k] || []).push(p.name); });
   const mine = Object.keys(MK).find(k => P.plan[k]) || '';
@@ -274,7 +318,7 @@ async function vPlan() {
   } catch (e) { return fail(e); }
   const adm = S.role === 'admin', Y = PY, now = new Date();
   let cfg = JSON.parse(JSON.stringify(planCfg(Y))), dirty = false;
-  const mineK = S.role === 'member' ? (() => { const k = gradeKey(S.me.profile); return now.getFullYear() < Y ? nextKey(k) || k : k; })() : '';
+  const mineK = S.role === 'member' ? (() => { if (trackOf(S.me.profile)) return trackOf(S.me.profile); const k = gradeKey(S.me.profile); return now.getFullYear() < Y ? nextKey(k) || k : k; })() : '';
   let k = S.planK || (CUR.PLAN[mineK] ? mineK : '중1');
   const keys = Object.keys(CUR.PLAN);
   const draw = () => {
@@ -369,7 +413,7 @@ function makeupForm(done, adminCtx, pre) {
     ${adminCtx ? `<div class="r"><label for="mk-end">끝</label><select id="mk-end">${timeOpts(x ? x.end : '16:00', st.gridStart, st.gridEnd)}</select></div><div class="r"><label for="mk-st">상태</label><select id="mk-st">${opt([['승인', '확정'], ['검토 중', '검토 중'], ['보류', '보류'], ['취소', '취소']], x ? x.status : '승인')}</select></div>`
       : `<div class="r"><label for="mk-dur">시간</label><select id="mk-dur">${opt([[2, '2시간'], [1, '1시간']], 2)}</select></div>`}
     <div class="r col"><label for="mk-memo">메모</label><textarea id="mk-memo" placeholder="${adminCtx ? '예: 어머님 전화 · 12/3 결석분' : '예: 12월 3일 결석분이에요'}">${esc(x ? x.memo : pre.memo || '')}</textarea></div></div>
-    ${!adminCtx && fam().length > 1 ? `<p class="cap">형제도 같이 보강</p><div class="g">${fam().filter(k => k.id !== S.me.profile.id).map(k => `<label class="r" style="cursor:pointer"><span class="l">${esc(k.name)}<small>${esc(k.label)} · 같은 시간으로 같이 요청해요</small></span><input type="checkbox" class="mk-with" value="${esc(k.id)}" style="width:auto;flex:none"></label>`).join('')}</div>` : ''}
+    ${!adminCtx && fam().length > 1 ? `<p class="cap">${relOf(fam()[0])}도 같이 보강</p><div class="g">${fam().filter(k => k.id !== S.me.profile.id).map(k => `<label class="r" style="cursor:pointer"><span class="l">${esc(k.name)}<small>${esc(k.label)} · 같은 시간으로 같이 요청해요</small></span><input type="checkbox" class="mk-with" value="${esc(k.id)}" style="width:auto;flex:none"></label>`).join('')}</div>` : ''}
     <div class="foot" id="mk-busy">날짜를 고르면 그 날 비어 있는 시간을 그림으로 보여 드려요.</div>
     ${adminCtx ? `<label class="r" style="cursor:pointer;margin-top:8px"><span class="l">다른 수업과 겹쳐도 저장</span><input type="checkbox" id="mk-force" style="width:auto;flex:none"></label>${x ? '<button class="btn danger" id="mk-del" style="margin-top:12px">보강 삭제</button>' : ''}` : ''}`,
     { saveText: adminCtx ? '저장' : '요청', onOpen: v => {
@@ -381,7 +425,7 @@ function makeupForm(done, adminCtx, pre) {
       save: async v => {
         if (adminCtx) await api('makeupSave', { mid: x ? x.mid : '', id: $('#mk-id', v).value, date: $('#mk-date', v).value, start: $('#mk-start', v).value, end: $('#mk-end', v).value, type: $('#mk-type', v).value, status: $('#mk-st', v).value, memo: $('#mk-memo', v).value, force: $('#mk-force', v).checked });
         else { const w = $$('.mk-with:checked', v).map(i => i.value); const r = await api('makeupRequest', { date: $('#mk-date', v).value, start: $('#mk-start', v).value, dur: +$('#mk-dur', v).value, type: $('#mk-type', v).value, memo: $('#mk-memo', v).value, with: w, aid: pre.aid || '' });
-          if (w.length) { if ((r.count || 1) < w.length + 1) throw new Error('형제 같이 요청은 서버를 새 버전으로 배포해야 돼요.'); toast(`${w.length + 1}명 같이 요청했어요`); } }
+          if (w.length) { if ((r.count || 1) < w.length + 1) throw new Error(relOf(fam()[0]) + ' 같이 요청은 서버를 새 버전으로 배포해야 돼요.'); toast(`${w.length + 1}명 같이 요청했어요`); } }
         toast(adminCtx ? '저장했어요' : '요청했어요. 선생님이 확인하면 확정돼요.'); done && done();
       } });
   const del = $('#mk-del', s.el);
@@ -425,7 +469,7 @@ function missedNotes() {
   if (S.role !== 'member' || !S.me || !S.tt || !S.notes || !CUR) return [];
   const came = new Set((S.me.attendance || []).map(a => a.date)), now = new Date(), out = [];
   const seen = (() => { try { return JSON.parse(store.get('saem_seen_notes') || '[]'); } catch (e) { return []; } })();
-  const k = gradeKey(S.me.profile), YP = yearPlan(now.getFullYear()), sg = spGroups(S.tt);
+  const k = curKey(S.me.profile), YP = yearPlan(now.getFullYear()), sg = spGroups(S.tt);
   for (let i = 1; i <= 21; i++) {
     const d = new Date(now); d.setDate(d.getDate() - i); const dd = ds(d), dw = '일월화수목금토'[d.getDay()];
     S.tt.classes.filter(c => c.mine && c.day === dw && (!c.from || c.from <= dd) && (!c.to || dd <= c.to)).forEach(c => {
@@ -600,7 +644,7 @@ async function aRecall(el) {
 function monthProgress(prof, month) {
   const Y = +month.slice(0, 4), mo = +month.slice(5, 7);
   if (Y < PY || !CUR) return null;
-  const k = gradeKey(prof), YP = yearPlan(Y, planCfg(Y)), plan = YP && YP.plan; if (!plan || !plan[k]) return [];
+  const k = curKey(prof), YP = yearPlan(Y, planCfg(Y)), plan = YP && YP.plan; if (!plan || !plan[k]) return [];
   const W = YP.W, out = [];
   W.forEach((d, wi) => { if (d.getMonth() + 1 !== mo) return; const x = plan[k][wi]; if (!x) return;
     out.push({ d, rest: x.rest, review: x.review, exam: x.exam, book: x.b ? (x.b.sn || x.b.n) : '', units: (x.units || []).map(u => u.t) }); });
@@ -778,7 +822,7 @@ async function vNotes() {
   loading();
   try { if (S.role === 'member' && (!S.me || !S.tt)) { const d = await api('home'); cache.set('c_home', d); S.tt = d.tt; S.me = d.me; } await loadNotes(); } catch (e) { return fail(e); }
   const books = notesBooks(), BK = Object.fromEntries(CUR.B.map(b => [b.id, b]));
-  const mine = S.role === 'member' ? new Set((CUR.PLAN[gradeKey(S.me.profile)] || []).map(r => r[0]).concat((S.tt.classes || []).filter(c => c.mine && c.book).map(c => c.book))) : new Set();
+  const mine = S.role === 'member' ? new Set((CUR.PLAN[curKey(S.me.profile)] || []).map(r => r[0]).concat((S.tt.classes || []).filter(c => c.mine && c.book).map(c => c.book))) : new Set();
   const missed = new Set(missedNotes().map(n => n.nid));
   let f = S.nf || (mine.size ? 'mine' : 'all');
   const draw = () => {
@@ -887,7 +931,7 @@ async function aPrep(el) {
     const y = W.a.getFullYear(), YP = YPf(y), wi = YP.W.findIndex(d => ds(d) === ds(W.a));
     const G = {};
     A.classes.filter(c => (c.type === 'e' || c.type === 'ne') && live(c)).forEach(c => {
-      const ks = [...new Set(String(c.members || '').split(',').map(s => mem[s.trim()]).filter(Boolean).map(m => keyOf(m, y)))];
+      const ks = c.cur ? [c.cur] : [...new Set(String(c.members || '').split(',').map(s => mem[s.trim()]).filter(Boolean).map(m => keyOf(m, y)))];
       ks.forEach(k => {
         const x = wi > -1 && YP.plan[k] && YP.plan[k][wi]; if (!x) return;
         const gk = x.rest ? 'rest' : x.b.id + '|' + (x.review ? 'review' : x.units.map(u => u.t).join('|'));
@@ -1065,8 +1109,8 @@ function chrome(route) {
   if (S.role === 'member' && S.me) nr.innerHTML = `<a class="me-chip${S.me.profile.photo ? '' : ' np'}" href="#my">${S.me.profile.photo ? `<img src="${S.me.profile.photo}" alt="">` : ''}${esc(S.me.profile.name)}</a>`;
   else if (S.role === 'admin') { nr.innerHTML = `<a class="me-chip adm" href="#admin"><img src="face-dark.png" alt=""><span>관리자</span></a><button class="me-chip out" id="navout" style="padding-left:12px">로그아웃</button>`; $('#navout').onclick = async () => { if (!await ask('로그아웃할까요?', '로그아웃')) return; try { await api('logout'); } catch (e) {} logoutLocal(); location.hash = '#home'; chrome('home'); }; }
   else nr.innerHTML = `<a class="lk" href="#consult">상담</a><a class="me-chip" href="#login" style="padding-left:12px">로그인</a>`;
-  const tabs = S.role === 'member' ? [['home', '시간표', 'tt'], ['progress', '이번 주', 'pg'], ['notes', '노트', 'nt'], ['apply', '보강·결석', 'pr'], ['my', '마이', 'my'], ['board', '자료실', 'bd'], ['about', '대표 소개', 'ab']]
-    : S.role === 'admin' ? [['home', '시간표', 'tt'], ['progress', '이번 주', 'pg'], ['notes', '노트', 'nt'], ['admin', '관리', 'ad'], ['board', '자료실', 'bd'], ['about', '대표 소개', 'ab']]
+  const tabs = S.role === 'member' ? [['home', '시간표', 'tt'], ['progress', '이번 주', 'pg'], ['notes', '강의노트', 'nt'], ['apply', '보강·결석', 'pr'], ['my', '마이', 'my'], ['board', '자료실', 'bd'], ['about', '대표 소개', 'ab']]
+    : S.role === 'admin' ? [['home', '시간표', 'tt'], ['progress', '이번 주', 'pg'], ['notes', '강의노트', 'nt'], ['admin', '관리', 'ad'], ['board', '자료실', 'bd'], ['about', '대표 소개', 'ab']]
     : [['home', '시간표', 'tt'], ['progress', '이번 주', 'pg'], ['about', '대표 소개', 'ab'], ['login', '로그인', 'in']];
   const due = S.role === 'member' && S.me && toBuy(S.me.profile);
   $('#tab').innerHTML = tabs.map(([r, l, i]) => `<a href="${r === 'books' ? 'books.html' : '#' + r}" class="${r === route ? 'on' : ''}${(r === 'my' && (due || recallNew())) || (r === 'notes' && S.role === 'member' && missedNotes().length) ? ' due' : ''}" ${r === route ? 'aria-current="page"' : ''}><svg viewBox="0 0 26 26">${ICON[i]}</svg>${l}</a>`).join('');
@@ -1102,8 +1146,8 @@ function whoIn(cid) {
   const c = S.adm.classes.find(x => x.cid === cid); if (!c) return;
   const ids = String(c.members || '').split(',').map(s => s.trim()).filter(Boolean), ms = ids.map(id => S.adm.members.find(m => m.id === id)).filter(Boolean);
   const bk = c.type === 's' && CUR && c.book ? CUR.B.find(b => b.id === c.book) : null;
-  const s = sheet(c.title || TY[c.type], `<div class="g"><div class="r"><span class="l">${esc(c.day)}요일 ${esc(c.start)}–${esc(c.end)}<small>${esc(TY[c.type] || '')}${bk ? ' · ' + esc(bk.sn) : ''}${c.from ? ' · ' + esc(c.from) + ' 시작' : ''}${c.to ? ' · ' + esc(c.to) + ' 종료' : ''}</small></span></div></div>
-    <p class="cap">듣는 학생 ${ms.length}명</p><div class="g">${ms.length ? ms.map(m => `<div class="r"><span class="l"><b>${esc(m.name)}</b>${sibs(m).length ? ` <span class="pill sib">형제 ${esc(sibs(m).map(x => x.name).join('·'))}</span>` : ''}<small>${esc(m.label)}${m.phone ? ' · ' + esc(m.phone) : ''}</small></span><span class="v">${esc(m.status || '재원')}</span></div>`).join('') : '<div class="empty">아직 학생이 없어요.</div>'}</div>
+  const s = sheet(c.title || TY[c.type], `<div class="g"><div class="r"><span class="l">${esc(c.day)}요일 ${esc(c.start)}–${esc(c.end)}<small>${esc(TY[c.type] || '')}${bk ? ' · ' + esc(bk.sn) : ''}${c.cur ? ' · ' + esc(c.cur) + ' 과정' : ''}${c.from ? ' · ' + esc(c.from) + ' 시작' : ''}${c.to ? ' · ' + esc(c.to) + ' 종료' : ''}</small></span></div></div>
+    <p class="cap">듣는 학생 ${ms.length}명</p><div class="g">${ms.length ? ms.map(m => `<div class="r"><span class="l"><b>${esc(m.name)}</b>${sibs(m).length ? ` <span class="pill sib">${relOf(m)} ${esc(sibs(m).map(x => x.name).join('·'))}</span>` : ''}<small>${esc(m.label)}${m.phone ? ' · ' + esc(m.phone) : ''}</small></span><span class="v">${esc(m.status || '재원')}</span></div>`).join('') : '<div class="empty">아직 학생이 없어요.</div>'}</div>
     ${c.type === 's' ? `<p class="cap">반 전체 휴강 · 진도를 한 주 미뤄요</p><div class="g">${(S.adm.cancels || []).filter(x => x.cid === c.cid).map(x => `<div class="r"><span class="l">${esc(x.date)} (${esc(dayOf(x.date))})<small>${esc(x.memo || '휴강')}</small></span><button class="btn sm sec" data-cxd="${x.idx}">되돌리기</button></div>`).join('')}
       <div class="r"><input id="cx-date" type="date" aria-label="휴강 날짜" style="text-align:left"><button class="btn sm" id="cx-add">휴강 넣기</button></div></div><p class="foot">${esc(c.day)}요일 날짜를 골라 주세요. 쉬는 주(연간 계획)는 따로 넣지 않아도 자동으로 빠져요.</p>` : ''}
     <button class="btn sec" id="who-edit" style="margin-top:16px">수업 수정</button>`);
@@ -1246,7 +1290,7 @@ async function vPropose() {
   };
 }
 
-const MYTABS = [['rc', '백지 복습'], ['rp', '리포트'], ['bk', '교재'], ['fee', '수강료'], ['att', '출결'], ['acc', '계정']];
+const MYTABS = [['rc', '백지 복습'], ['rp', '리포트'], ['bk', '교재'], ['hs', '수강 이력'], ['fee', '수강료'], ['att', '출결'], ['acc', '내 정보']];
 async function vMy() {
   if (S.role !== 'member') { location.hash = '#login'; return; }
   if (location.hash === '#my/recall') S.myTab = 'rc';
@@ -1272,6 +1316,7 @@ async function vMy() {
       <div data-pane="rc"><div id="myrc"></div></div>
       <div data-pane="rp"><div id="myrp"></div></div>
       <div data-pane="bk">${myBooks(p)}</div>
+      <div data-pane="hs">${myCourses(me)}</div>
       <div data-pane="fee"><h2 class="hd">예상 수강료<span class="sp"></span><button class="btn sm sec" data-mo="-1" aria-label="이전 달">‹</button><span style="font-size:16px;font-variant-numeric:tabular-nums">${month.replace('-', '. ')}</span><button class="btn sm sec" data-mo="1" aria-label="다음 달">›</button></h2>
       ${payStatus(me, E.month)}${famTotal(me, E)}<div class="g"><div class="r"><span class="l"><span class="big">${E.total.toLocaleString('ko-KR')}<small> 원</small></span><small style="margin-top:4px">출석 ${E.hours}시간 × 시간당 ${won(E.rate)}${E.lines.some(l => l.type === 'w' && l.amount) ? ` (글쓰기는 재료비 ${won(E.material)} 추가)` : ''}</small></span></div></div>
       <p class="foot">예상 금액이에요. 실제 청구는 선생님이 확인한 뒤 다음 달 초에 안내드려요. 수업에 늦거나 일찍 가도 수업 시간 전체로 계산해요.</p>
@@ -1280,7 +1325,12 @@ async function vMy() {
       </div><div data-pane="att"><h2 class="hd">출결 기록</h2>
       <div class="g">${me.attendance.length ? me.attendance.slice(0, 40).map(a => `<div class="r"><span class="l">${esc(a.date.slice(2).replace(/-/g, '/'))} (${esc(a.day)})</span><span class="v">등원 ${esc(a.in || '-')} · 하원 ${a.out ? esc(a.out) : '<span style="color:var(--amber)">미기록</span>'}</span></div>`).join('') : '<div class="empty">아직 출결 기록이 없어요.</div>'}</div>
       </div><div data-pane="acc">${installCard()}<h2 class="hd">계정</h2>
-      <div class="g"><div class="r"><span class="l">교과서 출판사</span><span class="v">${esc(p.publisher || '미입력')}</span></div><button class="r" id="out"><span class="l" style="color:var(--red)">로그아웃</span></button></div></div>`;
+      <h2 class="hd">내 정보<span class="sp"></span><button class="btn sm" id="pfe">수정</button></h2>
+      <div class="g"><div class="r"><span class="l">학년</span><span class="v">${esc(p.label || '미입력')}</span></div><div class="r"><span class="l">학교</span><span class="v">${esc(p.school || '미입력')}</span></div>
+      <div class="r"><span class="l">주소</span><span class="v" style="text-align:right">${esc(p.address || '미입력')}</span></div><div class="r"><span class="l">교과서 출판사</span><span class="v">${esc(p.publisher || '미입력')}</span></div></div>
+      <p class="foot">학교, 학년, 주소, 교과서 출판사는 직접 고칠 수 있어요. 이름이나 연락처를 바꾸려면 선생님께 말씀해 주세요.</p>
+      <h2 class="hd">계정</h2><div class="g"><button class="r" id="out"><span class="l" style="color:var(--red)">로그아웃</span></button></div></div>`;
+    hscroll($('#mytabs'), 'mytabs');
     const showPane = () => $$('[data-pane]').forEach(x => x.hidden = x.dataset.pane !== S.myTab);
     showPane();
     $('#mytabs').onclick = e => { const b = e.target.closest('[data-mt]'); if (!b) return; S.myTab = b.dataset.mt; $$('#mytabs [data-mt]').forEach(x => x.setAttribute('aria-pressed', x === b)); showPane(); };
@@ -1289,14 +1339,49 @@ async function vMy() {
     myRecall($('#myrc')); myReport($('#myrp'));
     S.goBooks = false;
     $('#avb').onclick = async () => { try { const data = await pickPhoto(); if (!data) return; toast('사진을 올리는 중…'); const r = await api('avatarSave', { data }); S.me.profile.photo = r.photo; cache.set('c_me_' + month, S.me); const h = cache.get('c_home'); if (h) { h.me.profile.photo = r.photo; cache.set('c_home', h); } render(); chrome('my'); toast('바꿨어요'); } catch (e) { toast(e.message); } };
+    $('#pfe').onclick = () => profileForm(p, () => { Object.keys(localStorage).filter(k => /^c_(home|me_)/.test(k)).forEach(k => store.set(k, null)); draw(); });
     $('#out').onclick = async () => { try { await api('logout'); } catch (e) {} logoutLocal(); location.hash = '#home'; };
   };
   draw();
 }
 
 
+/* 마이페이지 수강 이력: 학생은 들은 것만 + 다음 수업 */
+function myCourses(me) {
+  if (!CUR) return '';
+  const L = courseList(me.courses || []).taken, nx = nextCourse(me.profile, me.courses || []);
+  const by = {}; L.forEach(t => { const y = t.months[0].slice(0, 4); (by[y] = by[y] || []).push(t); });
+  return `<h2 class="hd">다음 수업</h2><div class="g">${nx ? `<div class="r" style="gap:12px">${nx.b ? covImg(nx.b) : ''}<span class="l"><b>${esc(nx.b ? nx.b.n : nx.text)}</b><small>${nx.custom ? '선생님 추천' : `정규 과정 · ${esc(nx.k)} ${esc(String(nx.w)[0])}`}</small></span></div>` : '<div class="empty">추천할 다음 수업이 아직 없어요.</div>'}</div>
+    <h2 class="hd">수강 이력</h2>${Object.keys(by).length ? Object.entries(by).reverse().map(([y, ts]) => `<p class="cap">${y}년</p><div class="g">${ts.map(t => `<div class="r" style="gap:12px">${covImg(t.b)}<span class="l"><b>${esc(String(t.w || '')[0] || '')} ${esc(t.b.n)}</b><small>${esc(monthSpan(t.months))} · ${esc(t.track)} 과정${t.titles.length ? ' · ' + esc(t.titles.join(', ')) : ''}</small></span></div>`).join('')}</div>`).join('')
+      : '<div class="g"><div class="empty">아직 기록이 없어요. 수업을 들으면 달마다 자동으로 남아요.</div></div>'}
+    <p class="foot">들은 교재가 달마다 자동으로 기록돼요. 같은 교재는 다시 배정되지 않도록 선생님이 확인해요.</p>`;
+}
+/* 회원이 직접 고치는 내 정보: 학교, 학년, 주소, 출판사 */
+function profileForm(p, done) {
+  sheet('내 정보 수정', `<div class="g">
+      <div class="r"><label for="pf-lv">학교급</label><select id="pf-lv">${opt([['초', '초등'], ['중', '중등'], ['고', '고등']], p.level || '중')}</select></div>
+      <div class="r"><label for="pf-g">학년</label><select id="pf-g">${opt([1, 2, 3, 4, 5, 6].map(n => [String(n), n + '학년']), String(p.grade || 1))}</select></div>
+      <div class="r"><label for="pf-s">학교</label><input id="pf-s" value="${esc(p.school || '')}" placeholder="예: 귀인중"></div>
+      <div class="r"><label for="pf-a">주소</label><input id="pf-a" value="${esc(p.address || '')}" placeholder="예: 안양시 동안구 ○○아파트"></div>
+      <div class="r"><label for="pf-p">교과서 출판사</label><input id="pf-p" value="${esc(p.publisher || '')}" placeholder="예: 비상, 천재(박)"></div></div>
+    <p class="foot">학교 시험 기간과 내신 자료를 맞추는 데 써요.</p>`,
+    { save: async v => { await api('profileSave', { level: $('#pf-lv', v).value, grade: $('#pf-g', v).value, school: $('#pf-s', v).value, address: $('#pf-a', v).value, publisher: $('#pf-p', v).value }); toast('저장했어요'); done(); } });
+}
+
+/* 옆으로 넘기는 줄: 더 있으면 오른쪽 흐림 + › 버튼, 처음 한 번은 살짝 밀었다 돌아와요 */
+function hscroll(el, key) {
+  if (!el || el.dataset.hs) return; el.dataset.hs = 1;
+  const w = document.createElement('div'); w.className = 'hs-wrap'; el.parentNode.insertBefore(w, el); w.appendChild(el);
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'hs-next'; b.textContent = '›'; b.setAttribute('aria-label', '옆으로 더 보기'); w.appendChild(b);
+  const edge = () => { if (!document.contains(el)) { removeEventListener('resize', edge); return; } const over = el.scrollWidth > el.clientWidth + 4, end = !over || el.scrollLeft + el.clientWidth >= el.scrollWidth - 6; w.classList.toggle('over', over); w.classList.toggle('atend', end); };
+  el.addEventListener('scroll', edge, { passive: true }); addEventListener('resize', edge); setTimeout(edge, 30);
+  b.onclick = () => el.scrollBy({ left: el.clientWidth * .7, behavior: 'smooth' });
+  const on = el.querySelector('[aria-pressed="true"],[aria-selected="true"]'); if (on) setTimeout(() => { const r = on.offsetLeft + on.offsetWidth - el.clientWidth + 40; if (r > 0) el.scrollLeft = r; edge(); }, 0);
+  if (key && !store.get('saem_hs_' + key)) setTimeout(() => { if (!document.contains(el) || el.scrollWidth <= el.clientWidth + 4 || el.scrollLeft) return; store.set('saem_hs_' + key, 1); el.scrollTo({ left: 80, behavior: 'smooth' }); setTimeout(() => el.scrollTo({ left: 0, behavior: 'smooth' }), 650); }, 900);
+}
+
 /* 자료실 분류 탭. 분류가 없던 예전 글은 ‘국어’로 */
-const BCATS = ['국어', '역사', '사회', '한문', '독서'];
+const BCATS = ['복습하기', '국어', '역사', '사회', '한문', '코딩', '과학'];
 /* 제목 앞의 학교·학년으로 ‘우리 학교 자료’ 알아보기: 대안여중2_… / 신성고1 … */
 const normSchool = s => String(s || '').replace(/\s/g, '').replace(/여자중학교$/, '여중').replace(/여자고등학교$/, '여고').replace(/초등학교$/, '초').replace(/중학교$/, '중').replace(/고등학교$/, '고');
 function postSchool(t) { const m = String(t || '').replace(/\s/g, '').match(/^([가-힣]{1,10}?(?:여중|여고|중|고|초))(\d)?/); return m ? { school: m[1], grade: m[2] || '' } : null; }
@@ -1371,9 +1456,10 @@ async function vBoard() {
   const list = posts.map((p, i) => ({ p, i })).filter(({ p }) => (p.cat || '국어') === cat);
   $('#view').innerHTML = `<h1 class="lt">자료실</h1><p class="sub">학습지와 학습용 웹 앱을 모아 두었어요. <button class="lnk" id="bguide">이용 안내</button></p>${adm ? '<div style="display:flex;justify-content:flex-end;margin-top:8px"><button class="btn sm" id="padd">+ 글쓰기</button></div>' : ''}
     ${mineL.length ? `<div class="mysch"><p class="cap">🏫 우리 학교 자료 · ${esc(prof.school)} ${esc(prof.grade)}학년</p><div class="g">${mineL.map(({ p, i }) => `<button class="r" data-i="${i}"><span class="l"><b>${esc(p.title)}</b><small>${esc(p.cat || '국어')} · ${esc(p.created.slice(0, 10))}</small></span><span class="chev"></span></button>`).join('')}</div></div>` : ''}
-    <div class="chips" style="margin-top:12px">${BCATS.map(c => `<button class="chip" data-bc="${c}" aria-pressed="${!mg && c === cat}">${c}${cnt(c) ? ` <small class="bcn">${cnt(c)}</small>` : ''}</button>`).join('')}${adm ? `<button class="chip mg" data-bc="__m" aria-pressed="${mg}">한눈에 관리 <small class="bcn">${posts.length}</small></button>` : ''}</div>
+    <div class="chips" id="bchips" style="margin-top:12px">${BCATS.map(c => `<button class="chip${c === '복습하기' ? ' rv' : ''}" data-bc="${c}" aria-pressed="${!mg && c === cat}">${c}${cnt(c) ? ` <small class="bcn">${cnt(c)}</small>` : ''}</button>`).join('')}${adm ? `<button class="chip mg" data-bc="__m" aria-pressed="${mg}">한눈에 관리 <small class="bcn">${posts.length}</small></button>` : ''}</div>
     ${mg ? `<div class="g" style="margin-top:12px">${posts.map((p, i) => `<div class="r"><span class="l"><b>${esc(p.title)}</b><small>${esc(p.cat || '국어')} · ${esc(p.created.slice(0, 10))}${p.files.length ? ' · 첨부 ' + p.files.length : ''}${urlsOf(p.body).length ? ' · 링크 ' + urlsOf(p.body).length : ''}</small></span><button class="btn sm sec" data-me2="${i}">수정</button><button class="btn sm danger" data-md2="${i}">삭제</button></div>`).join('') || '<div class="empty">글이 없어요.</div>'}</div><p class="foot">모든 분류의 글을 한 번에 보고 고쳐요. 이 보기는 관리자에게만 보여요.</p>` :
     `<div class="g" style="margin-top:12px">${list.length ? list.map(({ p, i }) => `<button class="r" data-i="${i}"><span class="l"><b>${esc(p.title)}</b><small>${esc(p.created.slice(0, 10))}${p.files.length ? ' · 첨부 ' + p.files.length : ''}${urlsOf(p.body).length ? ' · 링크 ' + urlsOf(p.body).length : ''}</small></span><span class="chev"></span></button>`).join('') : `<div class="empty">${esc(cat)} 자료는 아직 없어요.</div>`}</div>`}`;
+  hscroll($('#bchips'), 'board');
   if (!adm && !store.get(bgKey())) boardGuide();
   $('#view').onclick = e => {
     const bc = e.target.closest('[data-bc]'); if (bc) { S.bcat = bc.dataset.bc; vBoard(); return; }
@@ -1434,7 +1520,7 @@ async function vAdmin(sub) {
   if (old) { S.adm = old; P($('#apane')); }
   try { const d = await api('adminData'); if (my !== SEQ) return; cache.set('c_adm', d); if (old && JSON.stringify(d) === JSON.stringify(old)) return; S.adm = d; } catch (e) { if (!old) $('#apane').innerHTML = `<div class="g"><div class="empty">${esc(e.message)}</div></div>`; return; }
   if ($('.veil')) return;
-  $('#atabs').innerHTML = tabsHtml(S.adm);
+  $('#atabs').innerHTML = tabsHtml(S.adm); hscroll($('#atabs'), 'atabs');
   const P2 = { prep: aPrep, consults: old ? () => {} : aConsults, reports: old ? () => {} : aReports, recall: old ? () => {} : aRecall, members: aMembers, classes: aClasses, inbox: aInbox, attendance: aAttendance, billing: aBilling, exams: aExams, board: aBoard, settings: aSettings }[S.admTab] || aMembers;
   P2($('#apane'));
 }
@@ -1460,7 +1546,7 @@ function aMembers(el) {
   <div class="mflt">${sel('gr', '학년', grades.map(g => [g, g + '학년']))}${sel('sc', '학교', uniq(m => m.school).map(x => [x, x]))}${sel('pub', '출판사', uniq(m => m.publisher).map(x => [x, x]).concat([['(미입력)', '출판사 미입력']]))}${sel('cl', '수업', live.slice().sort((a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day) || min(a.start) - min(b.start)).map(c => [c.cid, `${c.day} ${c.start} ${c.title}`]))}
     <input type="search" data-f="q" placeholder="이름·아이디·연락처" value="${esc(F.q)}">${on ? '<button class="btn sm sec" id="mfr">필터 지우기</button>' : ''}</div>
   <div class="g scroll"><table class="lst"><thead><tr><th>이름</th><th>학교·학년</th><th>아이디</th><th>비밀번호</th><th>출판사</th><th>학부모 연락처</th><th>상태</th></tr></thead><tbody>
-  ${ms.length ? '' : '<tr><td colspan="7" class="empty">조건에 맞는 학생이 없어요.</td></tr>'}${ms.map((m, i) => `<tr data-i="${i}" style="cursor:pointer"><td><b>${esc(m.name)}</b>${sibs(m).length ? ` <span class="pill sib">형제 ${esc(sibs(m).map(x => x.name).join('·'))}</span>` : ''}${m.memo ? `<br><small style="color:var(--mut)">${esc(m.memo.slice(0, 30))}</small>` : ''}</td><td>${esc(m.label)} <small style="color:var(--mut)">${esc(m.level)}</small></td><td>${esc(m.id)}</td><td class="num"><b>${esc(m.pin)}</b></td><td>${esc(m.publisher || '')}</td><td>${esc(m.phone)}</td><td>${esc(m.status || '재원')}</td></tr>`).join('') || '<tr><td colspan="6"><div class="empty">아직 회원이 없어요. ‘회원 추가’로 시작하세요.</div></td></tr>'}
+  ${ms.length ? '' : '<tr><td colspan="7" class="empty">조건에 맞는 학생이 없어요.</td></tr>'}${ms.map((m, i) => `<tr data-i="${i}" style="cursor:pointer"><td><b>${esc(m.name)}</b>${sibs(m).length ? ` <span class="pill sib">${relOf(m)} ${esc(sibs(m).map(x => x.name).join('·'))}</span>` : ''}${m.memo ? `<br><small style="color:var(--mut)">${esc(m.memo.slice(0, 30))}</small>` : ''}</td><td>${esc(m.label)} <small style="color:var(--mut)">${esc(m.level)}</small></td><td>${esc(m.id)}</td><td class="num"><b>${esc(m.pin)}</b></td><td>${esc(m.publisher || '')}</td><td>${esc(m.phone)}</td><td>${esc(m.status || '재원')}</td></tr>`).join('') || '<tr><td colspan="6"><div class="empty">아직 회원이 없어요. ‘회원 추가’로 시작하세요.</div></td></tr>'}
   </tbody></table></div><p class="foot">비밀번호(4자리)는 태블릿 등원 번호와 같아요. 비워 두고 저장하면 겹치지 않게 자동으로 만들어져요.<br>학년은 매년 1월 1일에 한 학년씩 올라가요. 초6·중3은 다음 학교급 1학년이 되면서 학교 이름이 비워지니, 새 학교를 넣어 주세요.</p>`;
   $('#add', el).onclick = () => memberForm();
   $('#mst', el).onclick = e => { const b = e.target.closest('[data-st]'); if (b) { F.st = b.dataset.st; aMembers(el); } };
@@ -1492,18 +1578,52 @@ function memberForm(m) {
     <p class="cap">추가 정보 (선생님만 봄)</p><div class="g">
       <div class="r"><label for="f-phone">학부모 연락처</label><input id="f-phone" type="tel" value="${esc(m.phone || '')}" placeholder="010-0000-0000"></div>
       <div class="r"><label for="f-pub">교과서 출판사</label><input id="f-pub" value="${esc(m.publisher || '')}" placeholder="예: 비상, 천재(박)"></div>
+      <div class="r"><label for="f-addr">주소</label><input id="f-addr" value="${esc(m.address || '')}" placeholder="예: 안양시 동안구 ○○아파트"></div>
       <div class="r"><label for="f-status">상태</label><select id="f-status">${opt([['재원', '재원'], ['휴원', '휴원'], ['탈퇴', '퇴원']], m.status || '재원')}</select></div>
       <div class="r"><label for="f-sib">형제·자매</label><select id="f-sib">${opt([['', '없음']].concat(S.adm.members.filter(x => x.id !== m.id && x.status !== '탈퇴').map(x => [x.id, x.name + ' · ' + x.label])), (sibs(m)[0] || {}).id || '')}</select></div>
-      <div class="r col"><label for="f-memo">메모</label><textarea id="f-memo">${esc(m.memo || '')}</textarea></div>
+      <div class="r" id="f-relr" style="${sibs(m).length ? '' : 'display:none'}"><label for="f-rel">관계</label><select id="f-rel">${opt([['형제', '형제'], ['자매', '자매'], ['남매', '남매']], m.rel || '형제')}</select></div>
+      <div class="r col"><label for="f-memo">메모 <small style="color:var(--mut)">선생님만 봐요</small></label><textarea id="f-memo">${esc(m.memo || '')}</textarea></div>
     </div>
+    ${isNew ? '' : courseAdminHtml(m)}
     ${isNew ? '' : '<button class="btn danger" id="f-del" style="margin-top:16px">회원 삭제</button>'}`,
     { save: async v => {
-      const r = await api('memberSave', { orig: isNew ? '' : m.id, id: $('#f-id', v).value.trim(), pin: $('#f-pin', v).value.trim(), name: $('#f-name', v).value, level: $('#f-level', v).value, school: $('#f-school', v).value, grade: $('#f-grade', v).value, phone: $('#f-phone', v).value, publisher: $('#f-pub', v).value, status: $('#f-status', v).value, memo: $('#f-memo', v).value, sib: $('#f-sib', v).value });
+      const r = await api('memberSave', { orig: isNew ? '' : m.id, id: $('#f-id', v).value.trim(), pin: $('#f-pin', v).value.trim(), name: $('#f-name', v).value, level: $('#f-level', v).value, school: $('#f-school', v).value, grade: $('#f-grade', v).value, phone: $('#f-phone', v).value, publisher: $('#f-pub', v).value, address: $('#f-addr', v).value, rel: $('#f-rel', v).value, nextRec: $('#f-next', v) ? $('#f-next', v).value : undefined, status: $('#f-status', v).value, memo: $('#f-memo', v).value, sib: $('#f-sib', v).value });
       toast(`저장했어요 · 아이디 ${r.id} / 비밀번호 ${r.pin}`); reloadAdm();
     } });
   const del = $('#f-del', s.el);
   if (del) del.onclick = async () => { if (!await ask(`${esc(m.name)} 학생을 삭제할까요?<br><small>출결 기록은 시트에 남고, 시간표에서는 빠져요. 그만둔 학생은 ‘퇴원’ 상태로 두는 걸 권해요.</small>`, '삭제', true)) return; try { await api('memberDelete', { id: m.id }); s.close(); toast('삭제했어요'); reloadAdm(); } catch (x) { toast(x.message); } };
   if (!isNew && m.photo) memberPhoto(s, m);
+  $('#f-sib', s.el).onchange = e => { $('#f-relr', s.el).style.display = e.target.value ? '' : 'none'; };
+  if (!isNew) courseAdminBind(s, m);
+}
+/* 관리자: 회원 수정 화면의 수강 이력 · 건너뛴 교재 · 다음 수업 */
+function courseAdminHtml(m) {
+  if (!CUR) return '';
+  const rows = (S.adm.courses || []).filter(x => x.id === m.id), L = courseList(rows, true), auto = nextCourse({ ...m, nextRec: '' }, rows);
+  const opts = [['', `정규 과정대로${auto && auto.b ? ' · ' + auto.b.sn : ''}`]].concat(Object.entries(CUR.PLAN).flatMap(([k, R]) => R.filter(r => !String(r[1]).includes('함께')).map(r => { const b = CUR.B.find(x => x.id === r[0]); return b ? [b.id, `${k} ${String(r[1])[0]} ${b.sn}`] : null; }).filter(Boolean)));
+  const row = (t, sk) => `<div class="r"><span class="l"><b>${esc(t.track)} ${esc(String(t.w || '')[0] || '')} ${esc(t.b.sn || t.b.n)}</b><small>${esc(monthSpan(t.months))}${sk ? ` · ${esc(t.instead)} 과정을 듣느라 건너뜀` : t.titles.length ? ' · ' + esc(t.titles.join(', ')) : ''}</small></span>${sk ? '<span class="pill hold">건너뜀</span>' : `<button type="button" class="btn sm sec" data-chd="${esc(t.hids.join(','))}" aria-label="이력 지우기">지우기</button>`}</div>`;
+  return `<p class="cap">수강 이력</p><div class="g" id="f-hist">${L.taken.length ? L.taken.map(t => row(t)).join('') : '<div class="empty">아직 기록이 없어요. 수업을 들으면 달마다 자동으로 남아요.</div>'}
+      <button type="button" class="r" id="f-hadd"><span class="l" style="color:var(--tint)">+ 이력 직접 넣기</span></button></div>
+    ${L.skipped.length ? `<p class="cap">건너뛴 교재 (선생님만 봐요)</p><div class="g">${L.skipped.map(t => row(t, 1)).join('')}</div>` : ''}
+    <p class="cap">다음 수업 추천</p><div class="g"><div class="r"><label for="f-next">다음 교재</label><select id="f-next">${opt(opts, m.nextRec || '')}</select></div></div>
+    <p class="foot">비워 두면 본래 학년의 정규 과정에서 아직 안 들은 다음 교재를 추천해요. 학생 마이페이지의 ‘수강 이력’에 보여요.</p>`;
+}
+function courseAdminBind(s, m) {
+  const h = $('#f-hist', s.el); if (!h) return;
+  h.onclick = async e => {
+    const d = e.target.closest('[data-chd]');
+    if (d) { if (!await ask('이 수강 이력을 지울까요?', '지우기', true)) return; try { let r; for (const hid of d.dataset.chd.split(',')) r = await api('courseDelete', { hid }); S.adm.courses = r.courses; cache.set('c_adm', S.adm); d.closest('.r').remove(); toast('지웠어요'); } catch (x) { toast(x.message); } return; }
+    if (e.target.closest('#f-hadd')) {
+      const keys = Object.keys(CUR.PLAN);
+      const bopts = k => opt([['', '그 달의 정규 교재']].concat((CUR.PLAN[k] || []).map(r => { const b = CUR.B.find(x => x.id === r[0]); return b ? [b.id, `${String(r[1])[0]} ${b.sn}`] : null; }).filter(Boolean)), '');
+      const s2 = sheet('수강 이력 넣기', `<div class="g"><div class="r"><label for="h-m">달</label><input id="h-m" type="month" value="${today().slice(0, 7)}"></div>
+        <div class="r"><label for="h-k">과정</label><select id="h-k">${opt(keys.map(k => [k, k + ' 과정']), curKey(m) || keys[0])}</select></div>
+        <div class="r"><label for="h-b">교재</label><select id="h-b">${bopts(curKey(m) || keys[0])}</select></div>
+        <div class="r"><label for="h-t">메모</label><input id="h-t" placeholder="예: 다른 학원에서 들음"></div></div><p class="foot">개원 전에 들은 과정이나 빠진 기록을 넣어 두면 같은 교재를 다시 넣을 때 알려 드려요.</p>`,
+        { save: async v => { const r = await api('courseSave', { id: m.id, month: $('#h-m', v).value, track: $('#h-k', v).value, book: $('#h-b', v).value, title: $('#h-t', v).value || '직접 입력' }); S.adm.courses = r.courses; cache.set('c_adm', S.adm); toast('넣었어요'); s.close(); memberForm(S.adm.members.find(x => x.id === m.id)); } });
+      $('#h-k', s2.el).onchange = e2 => { $('#h-b', s2.el).innerHTML = bopts(e2.target.value); };
+    }
+  };
 }
 
 async function aClasses(el) {
@@ -1524,6 +1644,7 @@ function classForm(c) {
     <div class="g">
       <div class="r"><label for="c-type">종류</label><select id="c-type">${opt(Object.entries(TY), c.type)}</select></div>
       <div class="r" id="c-bookr" style="${c.type === 's' ? '' : 'display:none'}"><label for="c-book">특강 교재</label><select id="c-book">${CUR ? opt([['', '교재 없음 · 기간 특강'], ...CUR.SP.filter(s => s.k !== 'st').flatMap(s => s.ids).map(id => { const b = CUR.B.find(x => x.id === id); return [id, b.sn]; })], c.book || '') : ''}</select></div>
+      <div class="r" id="c-curr" style="${c.type === 'e' || c.type === 'ne' ? '' : 'display:none'}"><label for="c-cur">커리큘럼</label><select id="c-cur">${CUR ? opt([['', '학생 학년대로']].concat(Object.keys(CUR.PLAN).map(k => [k, k + ' 과정'])), c.cur || '') : ''}</select></div>
       <div class="r"><label for="c-title">수업 이름</label><input id="c-title" value="${esc(c.title || '')}" placeholder="예: 귀인중2 내신"></div>
       <div class="r"><label for="c-day">요일</label><select id="c-day">${opt(DAYS.map(d => [d, d + '요일']), c.day)}</select></div>
       <div class="r"><label for="c-start">시작</label><select id="c-start">${timeOpts(c.start)}</select></div>
@@ -1535,9 +1656,20 @@ function classForm(c) {
     <p class="cap">메모</p><div class="g"><div class="r col"><textarea id="c-note" aria-label="메모">${esc(c.note || '')}</textarea></div></div>
     <p class="foot" id="c-sp" style="${c.type === 's' ? '' : 'display:none'}">특강은 ‘시작일’부터 이 요일마다 1회차씩 나가요. 교재를 고르면 교재 한 권 끝까지, ‘교재 없음’이면 시작일~종료일 기간 특강이 돼요. 이름도 자유롭게 정하세요. 같은 이름·같은 교재로 요일을 하나 더 만들면 한 반으로 묶여요.</p>
     ${isNew ? '' : '<button class="btn danger" id="c-del" style="margin-top:16px">수업 삭제</button>'}`,
-    { onOpen: v => { $('#c-type', v).onchange = e => { const on = e.target.value === 's'; $('#c-bookr', v).style.display = on ? '' : 'none'; $('#c-sp', v).style.display = on ? '' : 'none'; }; },
+    { onOpen: v => { $('#c-type', v).onchange = e => { const on = e.target.value === 's', ebs = e.target.value === 'e' || e.target.value === 'ne'; $('#c-bookr', v).style.display = on ? '' : 'none'; $('#c-sp', v).style.display = on ? '' : 'none'; $('#c-curr', v).style.display = ebs ? '' : 'none'; }; },
       save: async v => {
-      await api('classSave', { cid: isNew ? '' : c.cid, type: $('#c-type', v).value, book: $('#c-type', v).value === 's' ? $('#c-book', v).value : '', title: $('#c-title', v).value, day: $('#c-day', v).value, start: $('#c-start', v).value, end: $('#c-end', v).value, from: $('#c-from', v).value, to: $('#c-to', v).value, note: $('#c-note', v).value, members: $$('.mchk input:checked', v).map(i => i.value) });
+      const ty = $('#c-type', v).value, cur = ty === 'e' || ty === 'ne' ? $('#c-cur', v).value : '', picked = $$('.mchk input:checked', v).map(i => i.value);
+      /* 새로 넣는 학생이 이 수업의 지금 교재를 이미 들었으면 알려요 (재수강이면 넣을 수 있어요) */
+      if ((ty === 'e' || ty === 'ne') && CUR) {
+        const mo = ($('#c-from', v).value > today() ? $('#c-from', v).value : today()).slice(0, 7), dup = [];
+        picked.filter(id => !mem.includes(id) || cur !== (c.cur || '')).forEach(id => {
+          const m = S.adm.members.find(x => x.id === id); if (!m) return;
+          const bk = bookAt(cur || gradeKey(m), mo); if (!bk) return;
+          if (courseList((S.adm.courses || []).filter(x => x.id === id)).taken.some(t => t.b.id === bk.id)) dup.push(`${esc(m.name)} · ${esc(CUR.B.find(b => b.id === bk.id).sn)}`);
+        });
+        if (dup.length && !await ask(`이미 들은 교재예요.<br><small>${dup.join('<br>')}</small><br>그래도 넣을까요?`, '넣기')) throw new Error('저장하지 않았어요.');
+      }
+      await api('classSave', { cur, cid: isNew ? '' : c.cid, type: $('#c-type', v).value, book: $('#c-type', v).value === 's' ? $('#c-book', v).value : '', title: $('#c-title', v).value, day: $('#c-day', v).value, start: $('#c-start', v).value, end: $('#c-end', v).value, from: $('#c-from', v).value, to: $('#c-to', v).value, note: $('#c-note', v).value, members: $$('.mchk input:checked', v).map(i => i.value) });
       toast('저장했어요'); reloadAdm();
     } });
   const del = $('#c-del', s.el);
@@ -1746,7 +1878,7 @@ function absenceForm(x, done) {
   const c = x.c, me = S.me.profile, sib = fam().filter(k => k.id !== me.id && (c.kids || []).includes(k.name));
   sheet('결석 알리기', `<div class="g"><div class="r t-${c.type}"><i class="sw"></i><span class="l"><b>${sl(x.date)} (${dayOf(x.date)}) ${esc(c.start)}–${esc(c.end)}</b><small>${esc(c.title)} · ${esc(me.name)}</small></span></div></div>
     <p class="cap">사유 (선택)</p><div class="g"><div class="r col"><textarea id="ab-why" maxlength="200" placeholder="예: 학교 행사, 병원 진료"></textarea></div></div>
-    ${sib.length ? `<p class="cap">같은 반 형제도 같이</p><div class="g">${sib.map(k => `<label class="r" style="cursor:pointer"><span class="l">${esc(k.name)}<small>같은 수업이라 같이 결석으로 알려요</small></span><input type="checkbox" class="ab-with" value="${esc(k.id)}" checked style="width:auto;flex:none"></label>`).join('')}</div>` : ''}
+    ${sib.length ? `<p class="cap">같은 반 ${relOf(fam()[0])}도 같이</p><div class="g">${sib.map(k => `<label class="r" style="cursor:pointer"><span class="l">${esc(k.name)}<small>같은 수업이라 같이 결석으로 알려요</small></span><input type="checkbox" class="ab-with" value="${esc(k.id)}" checked style="width:auto;flex:none"></label>`).join('')}</div>` : ''}
     <p class="foot">선생님께 바로 전달돼요. 결석한 수업은 수강료에 들어가지 않아요.</p>`,
     { saveText: '알리기', save: async v => {
       const r = await api('absenceRequest', { date: x.date, cid: c.cid, reason: $('#ab-why', v).value, with: $$('.ab-with:checked', v).map(i => i.value) });
@@ -2143,7 +2275,7 @@ function shelfItems(k) {
 }
 function bookCover(b, cls = '') { const src = window.SAEM_COV && window.SAEM_COV[b.id]; return src ? `<img src="${src}" alt="" class="${cls}" loading="lazy">` : `<div class="ph ${cls}">${esc(b.sn || b.n)}</div>`; }
 function bookShelf(box) {
-  if (!S.shelf) { const k = S.role === 'member' && S.me ? (gradeKey(S.me.profile) || '')[0] : ''; S.shelf = { 초: 'e', 중: 'm', 고: 'h' }[k] || 'm'; }
+  if (!S.shelf) { const k = S.role === 'member' && S.me ? (curKey(S.me.profile) || '')[0] : ''; S.shelf = { 초: 'e', 중: 'm', 고: 'h' }[k] || 'm'; }
   const L = shelfItems(S.shelf);
   box.innerHTML = `<div class="bk-top"><div class="chips">${SHELF.map(([k, n]) => `<button class="chip" data-sh="${k}" aria-pressed="${k === S.shelf}">${n}</button>`).join('')}</div>
     <div class="bk-nav"><button data-mv="-1" aria-label="이전 교재">‹</button><button data-mv="1" aria-label="다음 교재">›</button></div></div>
