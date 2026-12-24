@@ -1269,7 +1269,7 @@ function vLogin() {
       S.token = r.token; S.role = r.role; store.set('saem_t', r.token); store.set('saem_r', r.role); S.as = null; store.set('saem_as', null);
       if (r.role === 'member') { const d = await api('home'); S.tt = d.tt; S.me = d.me; S.bm = 1; await boughtMigrate(); cache.set('c_home', d); }
       else { const d = await api('adminData'); cache.set('c_adm', d); S.adm = d; }
-      location.hash = r.role === 'admin' ? '#admin' : '#home';
+      location.hash = r.role === 'admin' ? '#admin' : '#home'; setTimeout(pushAuto, 1500);
     } catch (x) { $('#lerr').textContent = x.message; } finally { b.disabled = false; }
   };
 }
@@ -1390,7 +1390,7 @@ async function vMy() {
       <div class="g">${lines.length ? lines.map(l => `<div class="r t-${l.clinic ? 'n' : l.type}"><i class="sw"></i><span class="l">${esc(l.date.slice(5).replace('-', '/'))} (${esc(l.day)}) ${esc(l.title)}${l.clinic ? ' <span class="pill cl">클리닉</span>' : ''}${l.extra ? ' <span class="pill">추가</span>' : ''}<small>${l.attended ? `등원 ${esc(l.in || '-')} · 하원 ${esc(l.out || '-')}` : (l.date <= today() ? '결석 · 청구 안 함' : '예정')}</small></span><span class="v">${l.amount ? won(l.amount) : '–'}</span></div>`).join('') : '<div class="empty">이 달에는 수업이 없어요.</div>'}</div>
       </div><div data-pane="att"><h2 class="hd">출결 기록</h2>
       <div class="g">${me.attendance.length ? me.attendance.slice(0, 40).map(a => `<div class="r"><span class="l">${esc(a.date.slice(2).replace(/-/g, '/'))} (${esc(a.day)})</span><span class="v">등원 ${esc(a.in || '-')} · 하원 ${a.out ? esc(a.out) : '<span style="color:var(--amber)">미기록</span>'}</span></div>`).join('') : '<div class="empty">아직 출결 기록이 없어요.</div>'}</div>
-      </div><div data-pane="acc"><h2 class="hd">앱 알림</h2><div id="mypush"></div>${installCard()}
+      </div><div data-pane="acc"><h2 class="hd">앱 알림</h2><div id="mypush"></div>
       <h2 class="hd">내 정보<span class="sp"></span><button class="btn sm" id="pfe">수정</button></h2>
       <div class="g"><div class="r"><span class="l">학년</span><span class="v">${esc(p.label || '미입력')}</span></div><div class="r"><span class="l">학교</span><span class="v">${esc(p.school || '미입력')}</span></div>
       <div class="r"><span class="l">주소</span><span class="v" style="text-align:right">${esc(p.address || '미입력')}</span></div><div class="r"><span class="l">교과서 출판사</span><span class="v">${esc(p.publisher || '미입력')}</span></div></div>
@@ -2309,6 +2309,7 @@ async function route() {
   if (my !== SEQ) return;
   chrome(r);
   window.scrollTo(0, 0);
+  if (!S.pa && S.token && (S.role === 'admin' || S.me)) { S.pa = 1; setTimeout(pushAuto, 2500); }
   ({ home: vHome, consult: vConsult, progress: vProgress, plan: vPlan, notes: vNotes, rules: vRules, login: vLogin, propose: vPropose, apply: vApply, about: vAbout, allpass: vPass, my: vMy, board: vBoard, admin: () => vAdmin(sub), install: vInstall, n: () => vNotice(sub), msg: vMsg }[r] || vHome)();
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-goto-books]')) S.goBooks = true; });
@@ -2413,8 +2414,18 @@ async function pushState() {
   if (!pushOK()) return 'no';
   if (Notification.permission === 'denied') return 'denied';
   const sub = await pushSubNow();
-  return sub && Notification.permission === 'granted' && store.get('saem_push') === sub.endpoint ? 'on' : 'off';
+  if (!sub || Notification.permission !== 'granted' || !S.token) return 'off';
+  try { return (await api('pushStatus', { endpoint: sub.endpoint })).on ? 'on' : 'off'; } catch (e) { return 'off'; }   // 이 아이디가 이 기기에 붙어 있는지 서버에 물어요
 }
+/* 이미 알림을 허용한 기기에서 로그인하면 그 아이디도 자동으로 이 기기에 붙여요 (직접 끈 아이디는 빼고) */
+async function pushAuto() {
+  if (S.view || !S.token || !pushOK() || (isIOS() && !isApp()) || Notification.permission !== 'granted') return;
+  const id = S.role === 'admin' ? '@admin' : S.me && S.me.profile.id; if (!id) return;
+  let off = []; try { off = JSON.parse(store.get('saem_pushoff') || '[]'); } catch (e) {} if (off.includes(id)) return;
+  const k = 'pa_' + id; if (sessionStorage.getItem(k)) return;
+  try { const sub = await pushSubNow(); if (!sub) return; await api('pushSub', { sub: sub.toJSON(), ua: devName(), auto: true }); sessionStorage.setItem(k, '1'); } catch (e) {}
+}
+const pushOffMark = (id, on) => { if (!id) return; let L = []; try { L = JSON.parse(store.get('saem_pushoff') || '[]'); } catch (e) {} L = L.filter(x => x !== id); if (on) L.push(id); store.set('saem_pushoff', JSON.stringify(L)); };
 async function pushEnable() {
   if (S.view) { toast('학생 화면으로 보는 중에는 켤 수 없어요'); return false; }
   if (!S.token) { toast('먼저 로그인해 주세요'); location.hash = '#login'; return false; }
@@ -2429,20 +2440,20 @@ async function pushEnable() {
     try { if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8key(key) }); }
     catch (e) { if (sub) await sub.unsubscribe(); sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8key(key) }); }
     await api('pushSub', { sub: sub.toJSON(), ua: devName() });
-    store.set('saem_push', sub.endpoint); toast('알림을 켰어요 🔔'); return true;
+    pushOffMark(S.role === 'admin' ? '@admin' : S.me && S.me.profile.id, false); toast('알림을 켰어요 🔔'); return true;
   } catch (e) { toast(e.message || '알림을 켜지 못했어요. 잠시 뒤 다시 해 주세요'); return false; }
 }
 async function pushDisable() {
-  const sub = await pushSubNow();
-  try { if (sub) { await api('pushOff', { endpoint: sub.endpoint }); await sub.unsubscribe(); } } catch (e) { toast(e.message); return; }
-  store.set('saem_push', null); toast('알림을 껐어요');
+  const sub = await pushSubNow();   // 이 아이디만 끊어요. 같은 기기의 다른 아이디 알림은 그대로
+  try { if (sub) await api('pushOff', { endpoint: sub.endpoint }); } catch (e) { toast(e.message); return; }
+  pushOffMark(S.role === 'admin' ? '@admin' : S.me && S.me.profile.id, true); toast('이 아이디 알림을 껐어요');
 }
 /* 알림 켜기 상자: 상태에 맞게 버튼을 바꿔요 */
 async function pushBox(el, opt = {}) {
   if (!el) return;
-  const st = await pushState(), who = S.role === 'admin' ? '공지 테스트·확인용' : '등·하원, 공지, 리포트';
+  const st = await pushState(), who = S.role === 'admin' ? '모든 학생 등·하원, 공지·테스트' : '등·하원, 공지, 리포트';
   const T = {
-    on: ['🔔', '앱 알림이 켜져 있어요', who + ' 알림이 이 기기로 와요.', '<button class="btn sm sec" data-pb="off">끄기</button>'],
+    on: ['🔔', '앱 알림이 켜져 있어요', who + ' 알림이 이 기기로 와요. 끄면 이 아이디 알림만 꺼져요.', '<button class="btn sm sec" data-pb="off">끄기</button>'],
     off: ['🔔', '앱 알림 받기', who + '을 바로 알려 드려요. 문자·카톡 비용 없이 무료예요.', '<button class="btn sm" data-pb="on">알림 켜기</button>'],
     install: ['📲', '아이폰은 앱으로 추가해야 알림이 와요', '홈 화면에 추가한 뒤, 그 아이콘으로 열어서 알림을 켜 주세요.', '<a class="btn sm" href="#install">설치 방법</a>'],
     denied: ['🚫', '알림이 차단돼 있어요', '휴대폰 설정에서 이 앱의 알림을 허용해 주세요.', '<a class="btn sm sec" href="#install" data-deny>방법 보기</a>'],
@@ -2494,8 +2505,8 @@ const INSTEPS = {
       PHN(PG + `<rect x="10" y="10" width="140" height="280" rx="20" fill="rgba(0,0,0,.4)"/><rect x="24" y="104" width="112" height="92" rx="14" fill="#f2f2f7"/><text x="80" y="126" font-size="7.6" font-weight="700" text-anchor="middle" fill="#111">‘샘이 깊은 국어’에서</text><text x="80" y="138" font-size="7.6" font-weight="700" text-anchor="middle" fill="#111">알림을 보내고자 합니다</text><text x="80" y="154" font-size="6" text-anchor="middle" fill="#555">알림에는 텍스트, 사운드, 아이콘 배지가</text><path d="M24 168h112M80 168v28" stroke="#ccc"/><text x="52" y="186" font-size="8" text-anchor="middle" fill="#0a84ff">허용 안 함</text><text x="108" y="186" font-size="8" font-weight="700" text-anchor="middle" fill="#0a84ff">허용</text>${tapC(108, 183)}`, '알림 허용')]
   ],
   and: [
-    ['크롬 오른쪽 위 <b>⋮</b> → <b>‘홈 화면에 추가’</b>', '‘앱 설치’로 보이기도 해요. 삼성 인터넷은 아래쪽 <b>≡</b> → <b>‘현재 페이지 추가’</b> → <b>‘홈 화면’</b>이에요. (카카오톡 안에서 열었다면 먼저 오른쪽 위 ⋮ → <b>‘다른 브라우저로 열기’</b>)',
-      `<div class="ill2">${PHN(`<rect x="10" y="30" width="140" height="26" fill="#f1f3f4"/><rect x="18" y="36" width="104" height="14" rx="7" fill="#fff"/><text x="24" y="46" font-size="6.5" fill="#555">daedoo.github.io</text><text x="138" y="48" font-size="13" font-weight="700" text-anchor="middle" fill="#333">⋮</text>` + PG.replace(/y="40"/, 'y="64"').replace(/y="66"/, 'y="90"') + `<rect x="62" y="56" width="84" height="108" rx="6" fill="#fff" stroke="#ddd"/><text x="70" y="74" font-size="7" fill="#333">새 탭</text><text x="70" y="94" font-size="7" fill="#333">방문 기록</text><rect x="64" y="104" width="80" height="20" rx="4" fill="#fff4ef" stroke="#ff4d2e" stroke-width="1.2"/><text x="70" y="117" font-size="7" font-weight="700" fill="#111">홈 화면에 추가</text><text x="70" y="140" font-size="7" fill="#333">앱 설치</text>${tapC(104, 114)}`, '크롬')}${PHN(PG + `<rect x="10" y="252" width="140" height="38" fill="#f6f6f6"/><text x="134" y="276" font-size="13" font-weight="700" text-anchor="middle" fill="#333">≡</text><rect x="18" y="150" width="124" height="96" rx="12" fill="#fff" stroke="#ddd"/>${[0, 1, 2].map(c => `<rect x="${30 + c * 38}" y="162" width="22" height="22" rx="6" fill="#eef"/>`).join('')}<rect x="26" y="196" width="40" height="40" rx="8" fill="#fff4ef" stroke="#ff4d2e" stroke-width="1.2"/><text x="46" y="214" font-size="12" text-anchor="middle" fill="#111">＋</text><text x="46" y="230" font-size="5.6" font-weight="700" text-anchor="middle" fill="#111">현재 페이지 추가</text>${tapC(46, 212)}`, '삼성 인터넷')}</div>`],
+    ['크롬은 <b>⋮ → ‘앱 설치’</b>, 삼성 인터넷은 <b>≡ → ‘현재 페이지 추가’ → ‘웹 앱으로 설치’</b>', '꼭 <b>‘앱 설치’·‘웹 앱으로 설치’</b>를 고르세요. 삼성 인터넷의 <b>‘홈 화면’</b>은 바로가기만 생겨서 브라우저 안에서 열려요. 크롬에 ‘앱 설치’가 없으면 ‘홈 화면에 추가’ → ‘설치’를 누르세요. (카카오톡 안에서 열었다면 먼저 오른쪽 위 ⋮ → <b>‘다른 브라우저로 열기’</b>)',
+      `<div class="ill2">${PHN(`<rect x="10" y="30" width="140" height="26" fill="#f1f3f4"/><rect x="18" y="36" width="104" height="14" rx="7" fill="#fff"/><text x="24" y="46" font-size="6.5" fill="#555">daedoo.github.io</text><text x="138" y="48" font-size="13" font-weight="700" text-anchor="middle" fill="#333">⋮</text>` + PG.replace(/y="40"/, 'y="64"').replace(/y="66"/, 'y="90"') + `<rect x="62" y="56" width="84" height="108" rx="6" fill="#fff" stroke="#ddd"/><text x="70" y="74" font-size="7" fill="#333">새 탭</text><text x="70" y="94" font-size="7" fill="#333">방문 기록</text><text x="70" y="117" font-size="7" fill="#333">홈 화면에 추가</text><rect x="64" y="130" width="80" height="20" rx="4" fill="#fff4ef" stroke="#ff4d2e" stroke-width="1.2"/><text x="70" y="143" font-size="7" font-weight="700" fill="#111">앱 설치</text>${tapC(110, 140)}`, '크롬')}${PHN(PG + `<rect x="10" y="252" width="140" height="38" fill="#f6f6f6"/><text x="134" y="276" font-size="13" font-weight="700" text-anchor="middle" fill="#333">≡</text><rect x="18" y="150" width="124" height="96" rx="12" fill="#fff" stroke="#ddd"/><text x="80" y="166" font-size="6.5" font-weight="700" text-anchor="middle" fill="#111">현재 페이지 추가</text><rect x="26" y="174" width="108" height="18" rx="5" fill="#f4f4f4"/><text x="34" y="186" font-size="6.5" fill="#555">북마크</text><rect x="26" y="196" width="108" height="18" rx="5" fill="#f4f4f4"/><text x="34" y="208" font-size="6.5" fill="#555">홈 화면 (바로가기만)</text><rect x="26" y="218" width="108" height="20" rx="5" fill="#fff4ef" stroke="#ff4d2e" stroke-width="1.2"/><text x="34" y="231" font-size="6.8" font-weight="700" fill="#111">웹 앱으로 설치</text>${tapC(112, 228)}`, '삼성 인터넷')}</div>`],
     ['<b>‘설치’</b> 또는 <b>‘추가’</b>를 눌러요', '홈 화면에 아이콘이 생겨요.',
       PHN(PG + `<rect x="10" y="10" width="140" height="280" rx="20" fill="rgba(0,0,0,.4)"/><rect x="22" y="100" width="116" height="100" rx="16" fill="#fff"/><text x="80" y="122" font-size="9" font-weight="700" text-anchor="middle" fill="#111">앱 설치</text><image href="icon-192.png" x="36" y="132" width="26" height="26"/><text x="68" y="143" font-size="7.5" fill="#111">샘이 깊은 국어</text><text x="68" y="154" font-size="6" fill="#777">daedoo.github.io</text><text x="80" y="186" font-size="8" text-anchor="middle" fill="#555">취소</text><rect x="100" y="176" width="32" height="16" rx="8" fill="#1a73e8"/><text x="116" y="187" font-size="7.5" font-weight="700" text-anchor="middle" fill="#fff">설치</text>${tapC(116, 184)}`, '설치 확인')],
     ['홈 화면의 <b>샘이 깊은 국어</b> 아이콘으로 열어요', '처음 한 번 로그인해 주세요. (크롬에서는 설치하지 않아도 알림을 켤 수 있지만, 앱으로 쓰면 더 편해요)', PHN(HOME + tapC(65, 144), '홈 화면')],
@@ -2532,10 +2543,10 @@ async function aNotice(el) {
   el.innerHTML = '<div class="spin"></div>';
   let D; try { D = await api('notices'); } catch (e) { el.innerHTML = `<div class="g"><div class="empty">${esc(e.message)}</div></div>`; return; }
   const st = S.adm.settings, link = 'https://daedoo.github.io/TimeTable/#install';
-  const kids = [...new Set(D.who.filter(w => w.id !== '@admin').map(w => w.name))];
+  const kids = [...new Set(D.who.flatMap(w => w.names).filter(n => n !== '선생님(관리자)'))];
   el.innerHTML = `<div class="hd">공지·알림<span class="sp"></span><button class="btn sm" id="nadd">+ 새 공지</button></div>
     <div class="g"><div class="r"><span class="l"><b>알림 켠 기기 ${D.subs}대</b><small>${kids.length ? esc(kids.join(', ')) : '아직 없어요. 학부모님께 설치 안내 주소를 보내 주세요.'}</small></span><button class="btn sm sec" id="ncopy">설치 안내 주소 복사</button></div>
-    ${D.who.length ? `<details class="r" style="display:block"><summary style="cursor:pointer;color:var(--mut);font-size:14px">기기 목록 보기</summary>${D.who.map(w => `<div style="font-size:14px;padding:6px 0;border-top:1px solid var(--line)">${esc(w.name)} <small style="color:var(--mut)">${esc(w.ua || '')} · ${esc((w.created || '').slice(0, 10))}</small></div>`).join('')}</details>` : ''}</div>
+    ${D.who.length ? `<details class="r" style="display:block"><summary style="cursor:pointer;color:var(--mut);font-size:14px">기기 목록 · 마지막 알림 결과</summary>${D.who.map(w => `<div style="font-size:14px;padding:8px 0;border-top:1px solid var(--line)"><b>${esc(w.ua || '기기')}</b> · ${esc(w.names.join(', '))}<br><small style="color:var(--mut)">켠 날 ${esc((w.created || '').slice(0, 10))} · 마지막 알림 ${w.last ? `<span style="color:${/성공/.test(w.last) ? 'var(--green)' : 'var(--red)'}">${esc(w.last)}</span>` : '아직 없음'}</small></div>`).join('')}</details>` : ''}</div>
     <p class="foot">공지 알림을 누르면 로그인 없이 그 공지만 보여요. 등·하원 알림은 형제·자매 계정으로 켠 기기에도 같이 가요.</p>
     <p class="cap">보낸 공지</p>
     <div class="g">${D.notices.map((n, i) => `<div class="r"><span class="l"><b>${esc(n.title)}</b><small>${esc(whenTxt(n.created))}${n.sent ? ` · <span style="color:var(--green)">알림 보냄 ${esc(whenTxt(n.sent))}${n.count ? ' · ' + esc(n.count) + '대' : ''}</span>` : ' · 저장만'}</small></span>
@@ -2546,7 +2557,7 @@ async function aNotice(el) {
     <label class="r" style="opacity:.55"><span class="l"><b>수강료 안내</b><small>결제 단말기가 오면 연결해서 켤 수 있어요 (준비 중)</small></span><input type="checkbox" class="sw" disabled></label></div>
     <h2 class="hd">이 기기 (선생님 휴대폰)</h2><div id="admpush"></div>
     <div class="stack" style="margin-top:8px"><button class="btn sec" id="ntest">나에게 테스트 알림 보내기</button></div>
-    <p class="foot">선생님 기기는 공지와 테스트 알림만 받아요. 학부모님이 받는 화면을 확인하려면 테스트 알림을 눌러 보세요.</p>`;
+    <p class="foot">선생님 기기는 모든 학생 등·하원, 공지, 테스트 알림을 받아요. 한 기기에서 학생 아이디로도 알림을 켜 두면 둘 다 받고, 같은 알림이 두 번 오지는 않아요. 학부모님이 받는 화면을 확인하려면 테스트 알림을 눌러 보세요.</p>`;
   const form = n => {
     n = n || {};
     sheet(n.nid ? '공지 수정' : '새 공지', `<div class="g"><div class="r"><label for="n-t">제목</label><input id="n-t" maxlength="60" value="${esc(n.title || '')}" placeholder="예: 1월 2일(금) 휴강 안내"></div>
