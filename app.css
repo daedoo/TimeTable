@@ -696,3 +696,5 @@ body.solo .wrap{padding-bottom:40px}
 .r input.sw:checked{background:var(--green)}.r input.sw:checked::after{left:23px}
 .r input.sw:disabled{opacity:.5;cursor:default}
 label.r{cursor:pointer}
+.pushbox .pbb{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+@media(max-width:420px){.pushbox{flex-wrap:wrap}.pushbox .pbb{width:100%;justify-content:stretch}.pushbox .pbb .btn{flex:1}}

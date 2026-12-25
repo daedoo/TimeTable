@@ -2418,7 +2418,11 @@ async function pushState() {
   try { return (await api('pushStatus', { endpoint: sub.endpoint })).on ? 'on' : 'off'; } catch (e) { return 'off'; }   // 이 아이디가 이 기기에 붙어 있는지 서버에 물어요
 }
 /* 이미 알림을 허용한 기기에서 로그인하면 그 아이디도 자동으로 이 기기에 붙여요 (직접 끈 아이디는 빼고) */
+/* 휴대폰에 예전 서비스 워커가 남아 있으면 알림을 받아도 못 띄워요. 열 때마다 새 버전을 확인해요 */
+let swChecked = 0;
+function swUpdate() { if (swChecked || !('serviceWorker' in navigator)) return; swChecked = 1; navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => {}); }
 async function pushAuto() {
+  swUpdate();
   if (S.view || !S.token || !pushOK() || (isIOS() && !isApp()) || Notification.permission !== 'granted') return;
   const id = S.role === 'admin' ? '@admin' : S.me && S.me.profile.id; if (!id) return;
   let off = []; try { off = JSON.parse(store.get('saem_pushoff') || '[]'); } catch (e) {} if (off.includes(id)) return;
@@ -2451,9 +2455,10 @@ async function pushDisable() {
 /* 알림 켜기 상자: 상태에 맞게 버튼을 바꿔요 */
 async function pushBox(el, opt = {}) {
   if (!el) return;
+  swUpdate();
   const st = await pushState(), who = S.role === 'admin' ? '모든 학생 등·하원, 공지·테스트' : '등·하원, 공지, 리포트';
   const T = {
-    on: ['🔔', '앱 알림이 켜져 있어요', who + ' 알림이 이 기기로 와요. 끄면 이 아이디 알림만 꺼져요.', '<button class="btn sm sec" data-pb="off">끄기</button>'],
+    on: ['🔔', '앱 알림이 켜져 있어요', who + ' 알림이 이 기기로 와요. 끄면 이 아이디 알림만 꺼져요.', '<span class="pbb"><button class="btn sm" data-pt>이 기기로 테스트</button><button class="btn sm sec" data-pb="off">끄기</button></span>'],
     off: ['🔔', '앱 알림 받기', who + '을 바로 알려 드려요. 문자·카톡 비용 없이 무료예요.', '<button class="btn sm" data-pb="on">알림 켜기</button>'],
     install: ['📲', '아이폰은 앱으로 추가해야 알림이 와요', '홈 화면에 추가한 뒤, 그 아이콘으로 열어서 알림을 켜 주세요.', '<a class="btn sm" href="#install">설치 방법</a>'],
     denied: ['🚫', '알림이 차단돼 있어요', '휴대폰 설정에서 이 앱의 알림을 허용해 주세요.', '<a class="btn sm sec" href="#install" data-deny>방법 보기</a>'],
@@ -2462,6 +2467,7 @@ async function pushBox(el, opt = {}) {
   if (opt.hideOn && st === 'on') { el.innerHTML = ''; return; }
   el.innerHTML = `<div class="pushbox ${st}"><span class="pbi">${T[0]}</span><span class="l"><b>${T[1]}</b><small>${T[2]}</small></span>${T[3]}${opt.dismiss ? '<button class="pbx" data-pbx aria-label="닫기">×</button>' : ''}</div>`;
   const b = $('[data-pb]', el); if (b) b.onclick = async () => { b.disabled = true; if (b.dataset.pb === 'on') await pushEnable(); else await pushDisable(); pushBox(el, opt); opt.after && opt.after(); };
+  const t = $('[data-pt]', el); if (t) t.onclick = async () => { t.disabled = true; try { const sub = await pushSubNow(); await api('pushTestMe', { endpoint: sub.endpoint }); toast('보냈어요. 몇 초 안에 알림이 떠야 해요'); } catch (e) { toast(e.message); } t.disabled = false; };
   const x = $('[data-pbx]', el); if (x) x.onclick = () => { store.set('saem_pnx', today()); el.innerHTML = ''; };
 }
 function homePushNudge(el) {
@@ -2546,7 +2552,11 @@ async function aNotice(el) {
   const kids = [...new Set(D.who.flatMap(w => w.names).filter(n => n !== '선생님(관리자)'))];
   el.innerHTML = `<div class="hd">공지·알림<span class="sp"></span><button class="btn sm" id="nadd">+ 새 공지</button></div>
     <div class="g"><div class="r"><span class="l"><b>알림 켠 기기 ${D.subs}대</b><small>${kids.length ? esc(kids.join(', ')) : '아직 없어요. 학부모님께 설치 안내 주소를 보내 주세요.'}</small></span><button class="btn sm sec" id="ncopy">설치 안내 주소 복사</button></div>
-    ${D.who.length ? `<details class="r" style="display:block"><summary style="cursor:pointer;color:var(--mut);font-size:14px">기기 목록 · 마지막 알림 결과</summary>${D.who.map(w => `<div style="font-size:14px;padding:8px 0;border-top:1px solid var(--line)"><b>${esc(w.ua || '기기')}</b> · ${esc(w.names.join(', '))}<br><small style="color:var(--mut)">켠 날 ${esc((w.created || '').slice(0, 10))} · 마지막 알림 ${w.last ? `<span style="color:${/성공/.test(w.last) ? 'var(--green)' : 'var(--red)'}">${esc(w.last)}</span>` : '아직 없음'}</small></div>`).join('')}</details>` : ''}</div>
+    ${D.who.length ? `<details class="r" style="display:block"><summary style="cursor:pointer;color:var(--mut);font-size:14px">기기 목록 · 마지막 알림 결과</summary>${D.who.map((w, i) => { const sentAt = (w.last || '').slice(0, 11), ok = /성공/.test(w.last || ''), got = w.seen && w.seen >= sentAt;
+      return `<div style="font-size:14px;padding:10px 0;border-top:1px solid var(--line);display:flex;gap:10px;align-items:flex-start"><span style="flex:1;min-width:0"><b>${esc(w.ua || '기기')}</b> · ${esc(w.names.join(', '))}<br><small style="color:var(--mut)">켠 날 ${esc((w.created || '').slice(0, 10))}</small><br>
+        <small>${w.last ? `보냄 <span style="color:${ok ? 'var(--green)' : 'var(--red)'}">${esc(w.last)}</span> · ${got ? `<span style="color:var(--green)">받음 ${esc(w.seen)}</span>` : ok ? '<span style="color:var(--red)">받음 확인 안 됨</span>' : ''}` : '<span style="color:var(--mut)">아직 보낸 알림 없음</span>'}</small></span>
+        <button class="btn sm danger" data-pd="${i}">지우기</button></div>`; }).join('')}
+      <p class="foot" style="margin:8px 0 0">‘보냄 성공’은 서버가 알림 서버(구글·애플)에 넘겼다는 뜻이고, ‘받음’은 그 휴대폰이 실제로 받아서 띄웠다는 뜻이에요. ‘받음 확인 안 됨’이면 그 휴대폰의 알림·절전 설정을 봐 주세요. 지운 기기는 그 휴대폰에서 앱을 열면 다시 붙어요.</p></details>` : ''}</div>
     <p class="foot">공지 알림을 누르면 로그인 없이 그 공지만 보여요. 등·하원 알림은 형제·자매 계정으로 켠 기기에도 같이 가요.</p>
     <p class="cap">보낸 공지</p>
     <div class="g">${D.notices.map((n, i) => `<div class="r"><span class="l"><b>${esc(n.title)}</b><small>${esc(whenTxt(n.created))}${n.sent ? ` · <span style="color:var(--green)">알림 보냄 ${esc(whenTxt(n.sent))}${n.count ? ' · ' + esc(n.count) + '대' : ''}</span>` : ' · 저장만'}</small></span>
@@ -2568,6 +2578,7 @@ async function aNotice(el) {
   };
   $('#nadd', el).onclick = () => form();
   $('#ncopy', el).onclick = async () => { try { await navigator.clipboard.writeText(link); toast('복사했어요. 카톡으로 붙여 넣어 보내세요'); } catch (e) { sheet('설치 안내 주소', `<p style="word-break:break-all;user-select:all">${link}</p>`); } };
+  $$('[data-pd]', el).forEach(b => b.onclick = async () => { const w = D.who[+b.dataset.pd]; if (!await ask(`${esc(w.ua || '기기')} (${esc(w.names.join(', '))}) 기기를 목록에서 지울까요? 그 휴대폰에서 앱을 다시 열면 자동으로 다시 붙어요.`, '지우기', true)) return; try { await api('pushDel', { sid: w.sid }); toast('지웠어요'); aNotice(el); } catch (e) { toast(e.message); } });
   $$('[data-ne]', el).forEach(b => b.onclick = () => form(D.notices[+b.dataset.ne]));
   $$('[data-nx]', el).forEach(b => b.onclick = async () => { if (!await ask('이 공지를 지울까요? 알림을 눌러도 열리지 않게 돼요.', '삭제', true)) return; try { await api('noticeDelete', { nid: D.notices[+b.dataset.nx].nid }); aNotice(el); } catch (e) { toast(e.message); } });
   ['pa', 'pr'].forEach(id => $('#' + id, el).onchange = async () => { const k = id === 'pa' ? 'push_att' : 'push_rep', v = $('#' + id, el).checked ? '1' : '0'; try { await api('settingsSave', { [k]: v }); S.adm.settings[k] = v; cache.set('c_adm', S.adm); toast('바꿨어요'); } catch (e) { toast(e.message); } });
