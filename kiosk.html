@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#f4f1fa">
 <title>등원 · 하원 | 샘이 깊은 국어</title>
 <link rel="icon" href="assets/favicon.png"><link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-<link rel="stylesheet" href="app.css?v=20261225d">
+<link rel="stylesheet" href="app.css?v=20261225f">
 <style>
 body{min-height:100svh;display:flex;flex-direction:column;user-select:none;-webkit-user-select:none;overflow:hidden}
 .k-top{display:flex;align-items:center;justify-content:space-between;padding:calc(18px + env(safe-area-inset-top)) 28px 0}
@@ -198,7 +198,7 @@ function confirmMark(kind) {
   cf.querySelector('.no').onclick = () => { cf.remove(); choose(); };
   cf.querySelector('.yes').onclick = async e => {
     e.target.disabled = true;
-    if (kind === 'in' && who.in) { cf.remove(); return done({ kind, time: who.in, already: true }); }
+    if (kind === 'in' && who.in) { cf.remove(); done({ kind, time: who.in, already: true }); api('kioskMark', { kiosk, pin, kind }).catch(() => {}); return; }   // 이미 등원했어도 부모님께 알림은 다시 가요
     if (kind === 'out' && !who.in) {   // 서버가 거절할 상황이라 기다렸다가 결과를 보여 줌
       try { const r = await api('kioskMark', { kiosk, pin, kind }); cf.remove(); done(r); }
       catch (x) { cf.querySelector('p').textContent = x.message; cf.querySelector('p').className = 'warn'; e.target.disabled = false; }
@@ -287,7 +287,7 @@ function recallStep(r) {
 function done(r, pages) {
   const label = r.kind === 'in' ? '등원' : '하원';
   if (pages) chime('out', chime('recall') + .1); else chime(r.kind);   // 백지를 올린 날은 띠링 → 하원 곡
-  $('#card').innerHTML = `${myFace()}<div class="ok" style="margin-top:-10px;width:64px;height:64px"><svg viewBox="0 0 50 50" style="width:34px;height:34px"><path d="M13 26l8 8 16-18"/></svg></div><div class="who">${esc(who.name)}</div><div class="say">${r.time} ${label}${r.already ? '(이미 기록됨)' : ''} ${r.kind === 'in' ? '— 오늘도 힘내요!' : '— 수고했어요, 조심히 가요!'}</div>${pages ? `<div class="state" style="margin:0;color:var(--green);font-weight:700">백지 ${pages}장, 부모님께 보냈어요 ✓</div>` : ''}`;
+  $('#card').innerHTML = `${myFace()}<div class="ok" style="margin-top:-10px;width:64px;height:64px"><svg viewBox="0 0 50 50" style="width:34px;height:34px"><path d="M13 26l8 8 16-18"/></svg></div><div class="who">${esc(who.name)}</div><div class="say">${r.time} ${label}${r.already ? '(처음 온 시각 · 알림은 다시 보냈어요)' : ''} ${r.kind === 'in' ? '— 오늘도 힘내요!' : '— 수고했어요, 조심히 가요!'}</div>${pages ? `<div class="state" style="margin:0;color:var(--green);font-weight:700">백지 ${pages}장, 부모님께 보냈어요 ✓</div>` : ''}`;
   resetSoon(pages ? 5000 : 4000);
 }
 function alertFail(name, msg) {
